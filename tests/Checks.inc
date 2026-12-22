@@ -53,6 +53,8 @@ static NSColor *iconColor(NSImage *image, int x) {
     return [[rep colorAtX:x y:rep.pixelsHigh/2] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
 }
 
+void checkCommandRows(TweakCommandSources *, TweakItem *, NSImage *);
+
 static void commandIcons(void) {
     TweakCommandSources *source = [TweakCommandSources new];
     NSImage *real = ArcDecodeSiteIcon(iconPNG(1, NO));
@@ -95,6 +97,7 @@ static void commandIcons(void) {
     while (redraws < 2 && limit.timeIntervalSinceNow > 0) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
     assert(reads == 2 && redraws == 2 && side == 1 && [source faviconFor:history.url] == real);
     assert(changed && changed != real && [source faviconFor:tab.url] == changed);
+    checkCommandRows(source, history, real);
     NSImage *white = ArcDecodeSiteIcon(iconPNG(3,YES)), *black = ArcDecodeSiteIcon(iconPNG(-1,YES));
     assert(iconColor(white,1).alphaComponent > 0.9 && iconColor(white,1).redComponent < 0.3);
     assert(iconColor(black,1).alphaComponent > 0.9 && iconColor(black,1).redComponent > 0.9);

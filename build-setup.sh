@@ -13,7 +13,7 @@ trap 'rm -rf "$scratch"' EXIT
 app="$scratch/$name"
 res="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$res/branding"
-cp assistant.py arclook.py arcbridge.py Arc-Recovery.html README.md LICENSE LICENSE-*.txt "$res/"
+cp assistant.py arclook.py arcbridge.py Arc-Recovery.html README.md GUIDE.md Setup-preview.png RELEASE.md LICENSE LICENSE-*.txt "$res/"
 cp branding/ArcMenuName.m "$res/branding/"
 /usr/bin/python3 -I -B - "$res" <<'PY'
 import sys,shutil,plistlib

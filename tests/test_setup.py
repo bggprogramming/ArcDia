@@ -57,17 +57,34 @@ class SetupTests(unittest.TestCase):
         a.DEST.mkdir(parents=True)
         (a.DEST/'ArcLook.h').touch()
         state = self.home/'local-state.json'
-        def catalog(features):
-            state.write_text(json.dumps(dict(items=[dict(id='ArcLook', status='ready',
+        def catalog(features, status='ready'):
+            state.write_text(json.dumps(dict(items=[dict(id='ArcLook', status=status,
                 patches=[dict(key=k) for k in features])])))
         catalog(a.FEATURES)
         self.assertFalse(setup.current()['installed'])
+        self.assertIsNone(setup.current()['activation'])
         self.write_info(True)
         self.assertTrue(setup.current()['installed'])
+        self.assertEqual(setup.current()['activation'], 'ready')
+        catalog(a.FEATURES, 'loaded')
+        self.assertEqual(setup.current()['activation'], 'loaded')
+        catalog(a.FEATURES, 'failed')
+        self.assertIsNone(setup.current()['activation'])
         catalog(a.FEATURES[:-1])
         self.assertFalse(setup.current()['installed'])
+        self.assertIsNone(setup.current()['activation'])
         state.write_bytes(b'incomplete')
         self.assertFalse(setup.current()['installed'])
+
+    def test_setup_requires_a_separate_sidebar_decision(self):
+        with patch.object(sys, 'argv', ['assistant.py','status']):
+            self.assertFalse(setup.main()['installed'])
+        with patch.object(sys, 'argv', ['assistant.py','install','--mode','fresh']):
+            with self.assertRaisesRegex(RuntimeError, 'confirm'):
+                setup.main()
+        self.assertFalse(setup.current()['patched'])
+        self.assertFalse(self.actions)
+        self.assertFalse(a.TOOL.exists())
 
     def test_fresh_then_restore(self):
         initial = self.prefs.copy()

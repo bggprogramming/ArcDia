@@ -6,14 +6,14 @@ This repository distributes source for Apple silicon Macs. It includes a sample 
 
 On an Apple silicon Mac running macOS 26.6, we tested the [source installation](README.md#install) and the optional browser changes separately.
 
-- **Build and recovery.** The source launcher built and opened Setup. The 27 Python tests, JavaScript recovery tests and native AppKit checks passed. Offline Chromium exported the sample bookmarks, selected links, themes and an archive without making HTTP requests.
-- **Incognito and icons.** Offscreen tests checked that private windows kept their native controls and badge. ArcLook excluded the simulated private window from tab snapshots, search and undo without reading its tabs. Separate checks covered sidebar and command bar icons.
+- **Build and recovery.** The source launcher built and opened Setup. The 28 Python tests, JavaScript recovery tests and native AppKit checks passed. Offline Chromium exported the sample bookmarks, selected links, themes and an archive without making HTTP requests.
+- **Incognito and icons.** Offscreen tests checked that private windows kept their native controls and badge. ArcLook excluded the simulated private window from tab snapshots, search and undo without reading its tabs. Offscreen checks rendered selected and unselected tab and history icons in light and dark search results.
 - **Installation and rollback.** Setup’s helper verified the pinned DiaTweaks 1.2.5 download, then built and registered six features on disposable copies of Dia 1.62.2 and 1.63.0. Reapplying and restoring the preset preserved unrelated settings. The restored official apps passed signature and macOS assessment checks.
 - **Updates.** The patcher staged and applied the update from Dia 1.62.2 to 1.63.0 in an isolated folder and restored official Dia 1.63.0.
 
 The isolated tests used separate preferences, ad hoc signing and a simulated browser-closed check. They did not launch the patched copies, change a real profile or exercise Keychain prompts. An earlier personal build launched on Dia 1.62.2 with a modified DiaTweaks build. Live testing of these changes on a clean second Mac remains open.
 
-See the [test commands](README.md#test) and [installation warning](README.md#start-here). The repository ships source under the [MIT license](LICENSE). Setup builds locally without Developer ID signing or Apple notarization.
+See the [test commands](GUIDE.md#test) and [installation warning](GUIDE.md#start-here). The repository ships source under the [MIT license](LICENSE). Setup builds locally without Developer ID signing or Apple notarization.
 
 ## Remaining checks on a disposable Mac account
 

@@ -5,7 +5,7 @@ private let files = Bundle.main.resourceURL!
 private let guide = URL(string: "https://github.com/JaceThings/DiaTweaks#faq")!
 private let migration = URL(string: "https://resources.arc.net/hc/en-us/articles/44413129117591-Move-from-Arc-to-Dia")!
 private let download = URL(string: "https://www.diabrowser.com/download")!
-private let security = "DiaTweaks re-signs Dia locally, can add a signing identity to your login Keychain and removes the hardened runtime. Other software running as you could change the browser or read browsing data. DiaTweaks replaces Dia’s updater. Security fixes may arrive late."
+private let security = "DiaTweaks re-signs Dia, removes the macOS hardened runtime and may add a signing identity to your login Keychain. Other software running as you could change Dia or read browsing data. DiaTweaks replaces Dia’s updater, so security fixes may arrive late."
 
 enum Page { case home, prepare, review, success, restore, standard }
 enum Undo: String, Identifiable {
@@ -21,6 +21,7 @@ struct Report: Decodable {
     var sidebar: Bool?
     var archive: Bool?
     var installed: Bool?
+    var activation: String?
     var points: [String]?
     var folder: String?
     var links: Int?
@@ -115,7 +116,7 @@ final class Setup: ObservableObject {
             message = "Saved \(value.links ?? 0) links · \(value.skipped ?? 0) skipped"
         case "install":
             switchPage(.success); selected = value.point ?? ""
-            report.patched = true; report.installed = true
+            report.patched = true; report.installed = true; report.activation = "ready"
             if let id = value.point { report.points = [id] + (report.points ?? []) }
         default:
             switchPage(.home); ready = false
@@ -243,10 +244,6 @@ struct SetupView: View {
     @Environment(\.colorScheme) var scheme
     @StateObject var model = Setup()
     var detail: Color { scheme == .dark ? Color(white:0.76) : Color(white:0.36) }
-    var intro: String {
-        if model.report.patched == true && model.report.installed == true { return "Welcome back." }
-        return "Keep your sidebar."
-    }
     var body: some View {
         HStack(spacing:0) {
             Illustration()
@@ -311,21 +308,38 @@ struct SetupView: View {
     }
 
     @ViewBuilder var home: some View {
-        heading(intro,"Bring Arc’s sidebar, spaces and shortcuts to Dia. Or save your tabs and keep your browser exactly as it is.")
+        if model.report.installed == true {
+            if model.open && model.report.activation == "ready" {
+                heading("Restart Dia to finish.","Save your work, quit Dia with ⌘Q and reopen it. The new sidebar and search icons load when Dia starts.")
+            } else {
+                heading("ArcLook is installed.", model.open ? "Press ⌘T in Dia to search tabs. Type @ to see all the filters." : "Open Dia to use the sidebar. Press ⌘T to search tabs.")
+            }
+        } else if model.report.patched == true {
+            heading("Add the sidebar.","DiaTweaks is already installed. Review how ArcLook will use it before making changes.")
+        } else {
+            heading("Choose your setup.","Opening Setup leaves Dia unchanged. Import your tabs with Dia’s built-in tools or review the optional ArcLook sidebar.")
+        }
         if !model.checked && model.error.isEmpty {
             Text("Looking for Dia and Arc…").foregroundStyle(detail)
         } else if model.hasTools && model.checked {
             VStack(alignment:.leading,spacing:12) {
                 Label(model.report.hasDia ? "Dia \(model.report.version ?? "")" : "Dia is needed for the sidebar",systemImage:model.report.hasDia ? "checkmark.circle.fill" : "arrow.down.circle")
-                Label(model.report.patched == true ? "DiaTweaks detected" : model.report.tool == true ? "DiaTweaks files found · Dia is unmodified" : "Requires DiaTweaks · Changes browser security",systemImage:"wrench.and.screwdriver")
+                if model.report.patched == true {
+                    Label("DiaTweaks detected",systemImage:"wrench.and.screwdriver")
+                } else {
+                    Label("The sidebar requires DiaTweaks. It removes a macOS security protection and replaces Dia’s updater.",systemImage:"exclamationmark.shield")
+                        .fixedSize(horizontal:false,vertical:true)
+                }
             }
-            if model.report.hasDia && model.report.patched != true {
-                primary("Open Dia") { model.dia() }
-                Button("Review optional ArcLook changes") {
+            if model.report.patched != true {
+                primary("Review sidebar setup") {
                     model.switchPage(.prepare); model.check()
-                }.buttonStyle(.link)
+                }
+            } else if model.report.installed == true {
+                if !model.open { primary("Open Dia") { model.dia() } }
+                Button("Review or reapply ArcLook") { model.switchPage(.prepare); model.check() }
             } else {
-                primary(model.report.installed == true ? "Review or reapply ArcLook" : "Set up the sidebar") {
+                primary("Set up the sidebar") {
                     model.switchPage(.prepare); model.check()
                 }
             }
@@ -335,7 +349,7 @@ struct SetupView: View {
             Button("Check again") { model.check() }
         }
         if model.checked && model.report.patched != true {
-            Button("Arc import guide",systemImage:"checkmark.shield") {
+            Button("Import tabs without modifying Dia",systemImage:"checkmark.shield") {
                 model.switchPage(.standard)
             }.buttonStyle(.link)
         }
@@ -395,7 +409,7 @@ struct SetupView: View {
     @ViewBuilder var review: some View {
         heading("Before you install",model.report.mode == "fresh" ? "Setup will download and verify DiaTweaks 1.2.5 from GitHub, patch Dia and build ArcLook." : model.report.mode == "staged" ? "Setup will use your local DiaTweaks tool to patch Dia and build ArcLook. Only continue if you trust that installation." : "Setup will use your existing DiaTweaks installation, save the current settings and build ArcLook.")
         VStack(alignment:.leading,spacing:9) {
-            Label("Browser security changes",systemImage:"exclamationmark.shield").font(.headline)
+            Label(model.report.patched == true ? "Existing DiaTweaks security changes" : "How the sidebar changes Dia",systemImage:"exclamationmark.shield").font(.headline)
             Text(security).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
             Link("Read the DiaTweaks security notes",destination:guide)
         }.padding(15).background(Color.orange.opacity(0.10),in:RoundedRectangle(cornerRadius:13))
@@ -404,6 +418,10 @@ struct SetupView: View {
         primary("Install ArcLook") {
             model.perform(["install","--confirmed","--mode",model.report.mode] + (model.colors && model.report.sidebar == true ? ["--colors"]:[]),"Checking the installation…")
         }.disabled(!model.consent || !model.ready)
+        if model.report.patched != true {
+            Button("Keep official Dia and import tabs instead") { model.switchPage(.standard) }
+                .buttonStyle(.link)
+        }
     }
 
     @ViewBuilder var success: some View {

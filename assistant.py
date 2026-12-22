@@ -68,18 +68,19 @@ def current():
     patched = is_dia and metadata.get('DiaPatches') is True
     # Source files can be staged before Dia is patched. They do not show
     # that the six features actually compiled, or that a browser loaded them.
-    installed = False
+    activation = None
     if patched and (preset.DEST / 'ArcLook.h').is_file():
         try:
             catalog = json.loads((preset.HOME / 'local-state.json').read_bytes())
-            installed = any(item.get('id') == 'ArcLook' and item.get('status') in ('ready', 'loaded')
-                            and set(preset.FEATURES) <= {p['key'] for p in item['patches']}
-                            for item in catalog['items'])
+            activation = next((item['status'] for item in catalog['items']
+                               if item.get('id') == 'ArcLook' and item.get('status') in ('ready', 'loaded')
+                               and set(preset.FEATURES) <= {p['key'] for p in item['patches']}), None)
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             pass
     return dict(dia=str(app) if is_dia else '', version=str(metadata.get('CFBundleShortVersionString','')),
                 patched=patched, tool=tool, sidebar=bridge.SIDEBAR.is_file(),
-                archive=bridge.ARCHIVE.is_file(), points=points(), installed=installed)
+                archive=bridge.ARCHIVE.is_file(), points=points(), installed=activation is not None,
+                activation=activation)
 
 
 def points():
