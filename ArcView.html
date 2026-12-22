@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arc View · ArcLook</title>
+<style>
+* { box-sizing: border-box }
+body { margin:0; background:linear-gradient(125deg,#f9f4e8,#e3efea); color:#212821; font:16px/1.55 -apple-system,BlinkMacSystemFont,sans-serif; min-height:100vh }
+main { max-width:680px; padding:clamp(24px,6vw,56px) 24px; margin:auto }
+header { display:flex;align-items:center;gap:9px;color:#445646;font-size:14px;font-weight:600 }
+.mark { display:inline-block; border:2px solid; border-radius:5px; width:24px;height:19px;padding-left:5px }
+.mark:before { display:block;content:"";height:100%;width:2px;background:currentColor }
+h1 { font-size:clamp(38px,6vw,56px);line-height:1.1;letter-spacing:-.05em;margin:24px 0 8px }
+p { margin:12px 0 20px }
+section { border-radius:20px;padding:clamp(16px,4vw,28px);border:1px solid #fff;background:#ffffffab;box-shadow:0 6px 18px #40503e0a }
+ol { margin:0 0 20px;padding-left:1.4em }
+li { padding:0 0 10px 6px }
+li::marker {color:#55755b;font-weight:700}
+button { border:none; border-radius:12px; font:inherit; font-weight:600; background:#2c463a;color:white;padding:12px 20px;cursor:pointer }
+button:hover { background:#385d49 }
+button:focus-visible,summary:focus-visible { outline:3px solid #539567;outline-offset:3px }
+kbd { white-space:nowrap; font:inherit;font-size:.9em;padding:.1em .35em;border-radius:5px;border:1px solid #44564433;background:#fff8 }
+aside,details,small { font-size:14px; color:#435345 }
+summary { cursor:pointer;font-weight:550 }
+pre,textarea { white-space:pre-wrap;overflow-wrap:anywhere;width:100%;font-size:12px;line-height:1.6;padding:12px;background:#fff8;border:1px solid #0001;border-radius:10px }
+textarea {height:90px; margin-top:10px}
+output { display:block;margin-top:10px;font-size:14px }
+output:empty {display:none}
+</style>
+</head>
+<body><main>
+<header><i class="mark" aria-hidden="true"></i> ArcLook for Dia</header>
+<h1>Arc View</h1>
+<p>Hide Dia’s top toolbar for the current page and put the address above your favorites. Press <kbd>Esc</kbd> to bring back Dia’s own controls.</p>
+<section>
+<ol>
+<li>With ArcLook connected, bookmark a regular web page in Dia. Name the new bookmark <b>Arc View</b> and save it in <b>Bookmarks Bar</b>.</li>
+<li>Copy the bookmark address below. In <b>Bookmarks → Manage Bookmarks</b>, right-click that new bookmark and choose <b>Edit Address</b>. Replace its address and press Return.</li>
+<li>On a page you trust, show the bookmarks bar with <kbd>⇧⌘B</kbd> and click <b>Arc View</b> on the bar. Keep the sidebar visible and use 100% page zoom.</li>
+</ol>
+<button id="copy" type="button">Copy bookmark address</button>
+<output id="status" aria-live="polite"></output>
+<textarea aria-label="Bookmark address" id="value" readonly hidden></textarea>
+</section>
+<aside><p>This bookmark runs a short script on the page you choose. Paste it only in the bookmark editor. It adjusts page spacing and temporarily adds “[Arc View]” to the title. It makes no network requests. Some sites block it or change the layout. You may need to activate it again after navigating.</p>
+<p>Exit with <kbd>Esc</kbd> to verify the site and its permissions in Dia. The sidebar address is a convenience display. To uninstall, delete the Arc View bookmark.</p></aside>
+<details><summary>Review the bookmark code</summary><pre id="source"></pre></details>
+<script type="text/plain" id="bookmark">
+// Arc View is a user-invoked bookmark for one document. It never contacts a server.
+(() => {
+  const d = document, root = d.documentElement;
+  if (d.fullscreenElement) { d.exitFullscreen(); return; }
+  if (!/^https?:$/.test(location.protocol) || !d.fullscreenEnabled || !d.head) return;
+  const gap = Math.round(outerWidth - innerWidth);
+  if (gap < 180 || gap > 480) {
+    alert("Show Dia’s sidebar and use 100% page zoom before starting Arc View.");
+    return;
+  }
+  const style = d.createElement("style");
+  style.textContent = ":root:fullscreen{box-sizing:border-box!important;margin-left:" + gap + "px!important;width:calc(100% - " + gap + "px)!important;min-width:0!important;transform:translateZ(0)!important}";
+  const prefix = "[Arc View] ";
+  let marked = false;
+  function cleanup() {
+    if (marked && d.title.startsWith(prefix)) d.title = d.title.slice(prefix.length);
+    d.removeEventListener("fullscreenchange", changed);
+    style.remove();
+  }
+  function changed() {
+    if (d.fullscreenElement !== root) { cleanup(); return; }
+    if (Math.abs(root.getBoundingClientRect().left - gap) > 3) { d.exitFullscreen(); return; }
+    if (!marked) { d.title = prefix + d.title; marked = true; }
+  }
+  d.head.append(style);
+  if (!style.sheet) { cleanup(); return; }
+  d.addEventListener("fullscreenchange", changed);
+  root.requestFullscreen().catch(cleanup);
+})();
+</script>
+<script>
+const source = document.getElementById('bookmark').textContent.trim();
+document.getElementById('source').textContent = source;
+const code = source.split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('//')).join(' ');
+const value = document.getElementById('value');
+value.value = 'javascript:' + encodeURIComponent(code).replace(/%3A|%3D|%2C|%2F|%3B|%24/g, decodeURIComponent);
+document.getElementById('copy').onclick = async () => {
+  const status = document.getElementById('status');
+  try {
+    await navigator.clipboard.writeText(value.value);
+    status.textContent = 'Copied. Paste in Edit Address for the new Arc View bookmark.';
+  } catch {
+    value.hidden = false;
+    value.focus();
+    value.select();
+    status.textContent = 'Press ⌘C to copy the selected bookmark address.';
+  }
+};
+</script>
+</main></body></html>

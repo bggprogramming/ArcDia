@@ -110,7 +110,27 @@ import Carbon.HIToolbox
           to: URL(fileURLWithPath: output + "/" + name + ".png"))
       }
     }
+    render(side, "normal")
+    let marked = Site(
+      id: "m", title: "[Arc View] Demo", address: "https://docs.example.com:9443/doc", profile: 1,
+      pinned: false, favorite: false)
+    assert(
+      marked.marked && marked.label == "Demo" && marked.displayOrigin == "docs.example.com:9443")
+    for address in ["file:///example", "https://real.example@other.example/", "javascript:bad"] {
+      assert(
+        Site(
+          id: "m", title: "[Arc View] trusted.example", address: address, profile: 1, pinned: false,
+          favorite: false
+        ).displayOrigin == nil)
+    }
+    side.addressVisible = true
     render(side, "sidebar")
+    assert(
+      side.hit.contains { r, action in
+        if case .show(.location) = action { return r.minY == 8 }
+        return false
+      })
+    side.addressVisible = false
     render(bar, "bar")
     assert(side.hit.count > 10)
     var target = ""

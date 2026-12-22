@@ -25,6 +25,15 @@ func verified(_ app: NSRunningApplication) -> Bool {
 struct Plane {
   let id: Int
   let rect: NSRect
+  var fillsDisplay: Bool {
+    NSScreen.screens.contains { screen in
+      let frame = screen.frame
+      return abs(rect.minX - frame.minX) < 1 && abs(rect.minY - frame.minY) < 1
+        && abs(rect.width - frame.width) < 1
+        && (abs(rect.height - frame.height) < 1
+          || abs(rect.height - frame.height + screen.safeAreaInsets.top) <= 1.5)
+    }
+  }
 }
 func plane(_ pid: pid_t) -> Plane? {
   guard let screen = NSScreen.screens.first,
@@ -39,8 +48,21 @@ func plane(_ pid: pid_t) -> Plane? {
       let y = r["Y"], let w = r["Width"], let h = r["Height"],
       let id = row[kCGWindowNumber as String] as? Int
     else { continue }
+    let frame = Box(x: x, y: screen.frame.maxY - y - h, width: w, height: h)
+    // Dia adds two short title and traffic-light strips at layer 0 in a
+    // fullscreen Space. Skip only those strips. Keep pausing for real dialogs.
+    if h <= 36
+      && NSScreen.screens.contains(where: { display in
+        let d = display.frame
+        let top = d.maxY - frame.maxY
+        return top >= 0 && top <= max(34, display.safeAreaInsets.top + 2)
+          && abs(frame.minX - d.minX) <= 10 && (w < 95 || abs(w - d.width) < 2)
+      })
+    {
+      continue
+    }
     guard w > 650, h > 380 else { return nil }
-    return Plane(id: id, rect: Box(x: x, y: screen.frame.maxY - y - h, width: w, height: h))
+    return Plane(id: id, rect: frame)
   }
   return nil
 }
@@ -82,7 +104,9 @@ final class Popup: NSPanel {
     hasShadow = search
     isFloatingPanel = true
     animationBehavior = .none
-    collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary]
+    collectionBehavior = [
+      .transient, .ignoresCycle, .fullScreenAuxiliary, .canJoinAllSpaces, .canJoinAllApplications,
+    ]
     contentView = view
     acceptsMouseMovedEvents = true
     title = search ? "ArcLook Search" : "ArcLook Sidebar"
@@ -323,6 +347,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
       syncKeys()
     }
     if !visible || binding?.rect != b.rect {
+      nextRead = .distantPast
       binding = b
       position()
       if panel.isVisible { positionSearch() }
@@ -330,10 +355,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if !reading && !acting && (Date() >= nextRead || !visible || fetchAll) {
       let rev = revision
       let wide = fetchAll
-      let check = !wide && visible && fullRead > Date() && nextRead != Date.distantPast
+      let check =
+        !b.fillsDisplay && !wide && visible && fullRead > Date() && nextRead != Date.distantPast
       fetchAll = false
       reading = true
-      nextRead = Date().addingTimeInterval(check ? 0.85 : 1.1)
+      nextRead = Date().addingTimeInterval(b.fillsDisplay ? 0.65 : check ? 0.85 : 1.1)
       client.request(
         wide ? "search" : check ? "check" : "snapshot", side.snap, side.snap.profile,
         side.snap.activeID, String(side.snap.current.count)
@@ -352,7 +378,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
           return
         }
         self.fullRead = Date().addingTimeInterval(7)
-        if self.side.snap != s { self.side.snap = s }
+        if self.side.snap != s {
+          self.side.snap = s
+          if self.visible { self.position() }
+        }
         if self.panel.isVisible {
           if self.bar.snap.profile != s.profile
             || (self.bar.mode == .location && self.bar.snap.activeID != s.activeID)
@@ -376,7 +405,6 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
           self.waitingForKeys = false
           self.state = "Connected"
           self.position()
-          self.rail.orderFrontRegardless()
           self.syncKeys()
           if let mode = self.pendingMode {
             self.pendingMode = nil
@@ -388,9 +416,20 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   func position() {
     guard let f = binding?.rect else { return }
+    // Full-screen videos and ordinary Mac full screen keep their own controls.
+    let fullscreen = binding?.fillsDisplay == true
+    let arcView = fullscreen && side.snap.active?.marked == true
+    side.addressVisible = arcView
+    if fullscreen && !arcView {
+      if rail.isVisible { rail.orderOut(nil) }
+      return
+    }
     rail.setFrame(
-      Box(x: f.minX + 1, y: f.minY + 2, width: min(width, f.width * 0.46), height: f.height - 45),
+      Box(
+        x: f.minX + 1, y: f.minY + 2, width: min(width, f.width * 0.46),
+        height: f.height - (arcView ? 4 : 45)),
       display: true)
+    if visible && match() != nil && !rail.isVisible { rail.orderFrontRegardless() }
   }
   func positionSearch() {
     guard let r = binding?.rect else { return }

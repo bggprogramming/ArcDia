@@ -9,7 +9,23 @@ struct Site: Equatable, Codable {
     else { return "" }
     return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
   }
-  var label: String { title.isEmpty ? (host.isEmpty ? "New Tab" : host) : title }
+  // This page-controlled hint is cosmetic only. Never use it to derive a URL,
+  // enable permissions, attach a window or invoke a browser command.
+  static let layoutMarker = "[Arc View] "
+  var marked: Bool { title.hasPrefix(Self.layoutMarker) }
+  var label: String {
+    let text = marked ? String(title.dropFirst(Self.layoutMarker.count)) : title
+    return text.isEmpty ? (host.isEmpty ? "New Tab" : host) : text
+  }
+  var displayOrigin: String? {
+    guard let url = URL(string: address), let scheme = url.scheme?.lowercased(),
+      scheme == "http" || scheme == "https", let raw = url.host, !raw.isEmpty,
+      url.user == nil, url.password == nil,
+      raw.utf8.allSatisfy({ (33...126).contains($0) })
+    else { return nil }
+    let port = url.port.map { ":" + String($0) } ?? ""
+    return (scheme == "http" ? "http://" : "") + raw.lowercased() + port
+  }
 }
 struct Snapshot: Equatable, Codable {
   var window = ""
@@ -17,6 +33,7 @@ struct Snapshot: Equatable, Codable {
   var names = [String]()
   var activeID = ""
   var tabs = [Site]()
+  var active: Site? { tabs.first { $0.profile == profile && $0.id == activeID } }
   var current: [Site] { tabs.filter { $0.profile == profile } }
   var name: String { names.indices.contains(profile - 1) ? names[profile - 1] : "" }
   func search(_ raw: String) -> [Site] {

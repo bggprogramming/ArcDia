@@ -116,6 +116,7 @@ final class Sidebar: Canvas {
   var style: SpaceStyle { styles.spaces[snap.name] ?? SpaceStyle() }
   var palette: Palette { style.palette ?? Palette.fallback(snap.profile) }
   var showsNewTabHint = true
+  var addressVisible = false { didSet { if oldValue != addressVisible { needsDisplay = true } } }
   override func scrollWheel(with e: NSEvent) {
     offset = max(0, min(limit, offset - e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 24)))
     needsDisplay = true
@@ -141,8 +142,33 @@ final class Sidebar: Canvas {
     }
     let tabs = snap.current
     let active = tabs.first { $0.id == snap.activeID }
-    // Dia already shows the real address and site controls above the page.
     var y: CGFloat = 8
+    if addressVisible {
+      let box = Box(x: 8, y: y, width: tile, height: 36)
+      let hover = box.contains(pointer)
+      roundBox(box, 12, ink.withAlphaComponent(hover ? 0.14 : 0.085))
+      hit.append((box, .show(.location)))
+      let origin = active?.displayOrigin
+      let text = origin ?? "Search or enter URL"
+      let a = NSMutableParagraphStyle()
+      a.lineBreakMode = .byTruncatingHead
+      let attr = NSAttributedString(
+        string: text,
+        attributes: [
+          .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+          .foregroundColor: ink.withAlphaComponent(0.9), .paragraphStyle: a,
+        ])
+      attr.draw(
+        in: Box(x: 20, y: round(box.midY - attr.size().height / 2), width: tile - 54, height: 20))
+      if origin != nil {
+        let button = Box(x: w - 45, y: y, width: 36, height: 36)
+        symbol(
+          "link", button.midX, box.midY, 13,
+          button.contains(pointer) ? ink : ink.withAlphaComponent(0.64), .semibold)
+        hit.append((button, .copy))
+      }
+      y = box.maxY + 8
+    }
     let saved = tabs.filter { $0.favorite }
     if !saved.isEmpty {
       let count = min(4, saved.count)
@@ -172,8 +198,10 @@ final class Sidebar: Canvas {
       )
       hit.append((rect, action))
     }
-    if let active, !active.host.isEmpty { tool("link", w - 88, .copy) }
-    tool("magnifyingglass", w - 56, .show(.location))
+    if !addressVisible {
+      if let active, !active.host.isEmpty { tool("link", w - 88, .copy) }
+      tool("magnifyingglass", w - 56, .show(.location))
+    }
     tool("ellipsis", w - 24, .menu)
     let top = y + 43
     let bottom = h - 49
