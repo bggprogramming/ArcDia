@@ -1,19 +1,17 @@
 # ArcLook
 
-Get closer to Arc’s sidebar and colors in [Dia for Mac](https://www.diabrowser.com/download). The official app keeps its signature, security features, and built-in updater.
+An Arc-style sidebar and ⌘T search for [Dia on Mac](https://www.diabrowser.com/download). A separate menu bar app shows your live tabs, favorites and folders. Dia keeps its own toolbar, ⌘L and automatic updates.
 
-**Copy this into your agent on your Mac**
+**Copy this into your coding agent**
 
 ```text
-Apply the ArcLook preset from https://github.com/bggprogramming/ArcDia
-Follow GUIDE.md using only the official Dia app’s menus and Settings.
-Keep my existing profiles, tabs, security settings and automatic updates.
+Set up ArcLook from https://github.com/bggprogramming/ArcDia on my Mac.
+Follow GUIDE.md to build and open the companion. Leave Dia and its
+updater intact. Let me approve the macOS Automation prompt.
 ```
 
-**Doing it yourself?** [Download the ZIP](https://github.com/bggprogramming/ArcDia/archive/refs/heads/main.zip), unzip it and open **ArcLook.html**. Pick a color or match your old Arc spaces offline.
+**By hand** · [Download the ZIP](https://github.com/bggprogramming/ArcDia/archive/refs/heads/main.zip), unzip it, show Dia’s sidebar and run `bash Start.command` in the extracted folder. Choose **Connect to Dia**.
 
-Dia keeps its own address bar, search and window controls. This preset needs no extension or browser patch.
+Preview for Apple silicon, macOS 14+, Apple Command Line Tools and current Dia. Automation lets ArcLook read and control tabs. Connect one regular window at a time.
 
-[Switch from the old version](GUIDE.md#switch-from-the-old-version) · [Undo](GUIDE.md#undo) · [MIT](LICENSE)
-
-Unofficial project by Graham Goodhart.
+[Controls and privacy](GUIDE.md) · [Moving from the patch](GUIDE.md#switch-from-the-old-version) · [Undo](GUIDE.md#undo) · [MIT](LICENSE)

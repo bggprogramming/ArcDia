@@ -1,6 +1,34 @@
 # ArcLook for Dia on Mac
 
-Use the current [official Dia app](https://www.diabrowser.com/download). ArcLook is a set of native appearance settings and an offline color matcher. The HTML file previews choices. Apply them in Dia yourself or ask an agent with access to your Mac’s menus.
+## Set up the companion
+
+1. Open the current [official Dia](https://www.diabrowser.com/download) from **Applications**. Use a regular window. In **View**, turn **Show Tabs in Sidebar** on and **Auto-Hide Tabs** off. Leave the sidebar visible.
+2. On Apple silicon with macOS 14 or later, open Terminal in the extracted project folder. Run `bash Start.command`. The script checks Dia, then uses [Apple’s Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/) to build and locally sign ArcLook. There is no prebuilt installer.
+3. Review the local artwork option, choose **Connect to Dia** and allow Automation if you want tab control. Drag the right edge of ArcLook to cover the width of the native sidebar.
+4. Keep the resulting **ArcLook.app**. Terminal prints its location under `build`. Open that same app next time. A new build can require new macOS permission.
+
+## Controls
+
+- **⌘T** or **New Tab** opens the search panel. Type a title, site or profile name. Use ↑ and ↓, then Return. Escape dismisses it. The bottom row opens a URL or searches Google. **⌘Return** chooses that action directly.
+- Click the current domain for a compact address field. Hover over it for the copy-link button. **⌘L** goes to Dia’s own address bar. Use Dia’s toolbar to verify the current site and connection.
+- Click a favorite, pin, folder or tab. Hover an ordinary tab for its close button. The dots along the bottom switch profiles. Use Dia itself to rearrange tabs and edit pins.
+- ArcLook floats over one window and hides when you leave it. To change windows or reconnect after restarting Dia, use the sidebar icon in the Mac menu bar → **Connect front Dia window**. The same menu can return ⌘T to Dia.
+
+## Privacy and limits
+
+The companion uses Dia’s AppleScript interface. macOS Automation grants control of Dia. ArcLook requests tab titles, addresses and profile names, switches tabs and profiles, and opens or closes tabs. Search includes profiles in the connected window. Use a regular window only. ArcLook cannot reliably identify private windows.
+
+The optional local artwork setting reads Arc’s **StorableSidebar.json** for gradients and pinned folder paths, and looks for icons in Dia’s local **Favicons** databases across profiles. Matching uses space names and pinned URLs. Missing icons get a colored initial. Disable this option at launch to skip those reads.
+
+Typing filters tabs locally. Submitting a web search sends the query to Google through Dia. This leaves Dia’s preferred search engine unchanged. ArcLook uses window positions to place the panel. It needs no Accessibility, Screen Recording, extension, custom updater or changes to Dia’s signature.
+
+This is a recreation. Dia’s native window frame, toolbar and security indicators stay visible. Arc’s history suggestions, Library, drag and drop and exact animations are outside this preview. If the panel overlaps a page, drag its right edge or quit from the menu bar. Future changes to Dia can affect compatibility.
+
+## For agents
+
+1. Read the source and run `bash Start.command --check`. If checks fail, explain the failure. Keep the official app, its updater and macOS protections intact. Use the recovery section below for an old patch.
+2. Check the sidebar settings above. Preserve existing profiles, open tabs, colors and privacy settings. Do not import data or install a login item. Confirm **Automatically update Dia** in **Settings → Advanced**.
+3. Run `bash Start.command` once. Give the user the path to the built app. Leave the connection options and system prompt to them. Verify **New Tab** opens search after connection. Keep personal tab titles and URLs out of reports.
 
 ## Switch from the old version
 
@@ -10,7 +38,9 @@ If you used the earlier ArcLook patch, opening this page alone will not remove i
 - If the installed Dia itself was patched, use **Restore a previous setup → Restore official Dia** in your previous Setup app, or follow the [DiaTweaks removal guide](https://github.com/JaceThings/DiaTweaks#uninstall). Back up your profile first. The signing certificate and support files can remain after restoration.
 - Check **Dia → Settings → Advanced → Automatically update Dia** and use **Dia → Check for Updates**. The menu may say **Install Update** when an update is ready.
 
-## Apply the preset
+## Optional colors only
+
+Open **ArcLook.html** to preview a theme without installing the companion or granting Automation. You can use this preset independently.
 
 Use **⌘,** for Settings. Record the original values so you can undo the changes. Use the tabs and profiles already present. If you need to migrate, [Dia’s built-in importer](https://resources.arc.net/hc/en-us/articles/44413129117591-Move-from-Arc-to-Dia) can bring over Arc spaces, pins and folders. Skip this if they’re already there.
 
@@ -30,19 +60,8 @@ Keep the existing URL display and security preferences. If the sidebar is hidden
 
 Open **ArcLook.html** locally. Choose a swatch or select your own **StorableSidebar.json** in the color matcher. In **Settings → Profiles**, select the matching profile, choose its **Theme Color**, then click the selected color again for the intensity dial. The first swatch is neutral. Dia has eight swatches, so multi-color Arc gradients are approximations. Appearance is shared across windows. Each profile has its own tint.
 
-## For agents
-
-1. Verify the active application is the official vendor-signed Dia, with the hardened runtime and native updater intact. The optional `bash Start.command --check` checks the local app without opening it. Stop if the running app is a modified copy or identity is unclear.
-2. Apply the table through visible controls. Read the current state before clicking a toggle. Leave any unavailable control alone. For colors, follow explicit profile choices from the user or matcher. Otherwise preserve existing profile colors.
-3. Use only the permissions already available. Do not install tools, edit preference files, request system privileges, read browser databases, or import data. Keep tabs, profiles, bookmarks, privacy and update preferences unchanged.
-4. Verify the final settings and report the original values for undo. Check that **Automatically update Dia** is on. If it’s off, tell the user where to enable it.
-
 ## Undo
 
-Return each setting in the table to its previous value. Choose **View → Appearance → Automatic** to follow macOS. Use **View → Show Bookmarks Bar → On New Tab Only** if that was your previous choice. Reset any changed profile colors and intensity in Profiles. Removing the downloaded files has no effect on Dia.
+Choose **Quit ArcLook** from the menu bar to reveal Dia’s own sidebar and restore its shortcuts. Remove the built app if you no longer want it. You can revoke access in **System Settings → Privacy & Security → Automation**. Restore any sidebar or optional color settings you changed.
 
-## Limits and privacy
-
-Dia draws its own toolbar, address field, search results, tab icons and window frame. ArcLook cannot move the address field into the sidebar or change search ranking. It installs no background service and needs no extension, automation grant or developer account. The matcher processes the file you select in memory. It sends no requests and does not store your data. Its copy button copies only fixed instructions and color choices, never names or URLs.
-
-**Arc-Recovery.html** is the separate offline tool for bookmark or archive exports. Keep downloaded exports private. For release checks see [RELEASE.md](RELEASE.md).
+**Arc-Recovery.html** is a separate offline tool for bookmark or archive exports. Keep downloaded exports private. See [release checks](RELEASE.md).
