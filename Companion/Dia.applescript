@@ -9,15 +9,25 @@ on run argv
     set destination to item 6 of argv
     with timeout of 3 seconds
         tell application "/Applications/Dia.app"
-            if (count windows) is 0 then return {"empty"}
             set w to window 1
             set wid to id of w
-            if op is not "attach" and targetWindow is not wid then return {"other"}
+            if op is not "attach" and op is not "pair" and targetWindow is not wid then return {"other"}
             if (tab layout of w) is not "sidebar" then return {"layout"}
             set names to name of every profile of w
             if (count names) is 0 then return {"private"}
             set cur to index of active profile of w
             if op is "attach" then return {"attached", wid, cur, names}
+            if op is "pair" then
+                -- Explicit opt-in for exactly two existing regular windows.
+                -- No tab data is read from the second window until it is front.
+                if (count windows) is not 2 then return {"pair changed"}
+                set otherWindow to window 2
+                if (tab layout of otherWindow) is not "sidebar" then return {"layout"}
+                if (name of every profile of otherWindow) is not names then return {"profiles"}
+                set otherID to id of otherWindow
+                if (id of window 1) is not wid or otherID is wid then return {"pair changed"}
+                return {"attached", wid, cur, names, otherID}
+            end if
             if op is "check" or op is "snapshot" or op is "search" then
                 set activeID to ""
                 try
@@ -30,16 +40,27 @@ on run argv
                 repeat with i from 1 to (count names)
                     if (i is cur) or (op is "search") then
                         set p to profile i of w
-                        set ids to id of every tab of p
-                        set labels to title of every tab of p
-                        set addresses to URL of every tab of p
-                        set pinnedFlags to isPinned of every tab of p
-                        set starFlags to isFavorite of every tab of p
-                        if ids is not (id of every tab of p) then return {"again"}
+                        -- Read complete records in one Apple Event. Separate queries could
+                        -- combine one tab's title with the next tab's URL during a switch.
+                        set tabRows to properties of every tab of p
+                        set {ids, labels, addresses, pinnedFlags, starFlags} to {{}, {}, {}, {}, {}}
+                        repeat with anItem in tabRows
+                            set thisTab to contents of anItem
+                            set end of ids to id of thisTab
+                            set end of labels to title of thisTab
+                            set end of addresses to URL of thisTab
+                            set end of pinnedFlags to isPinned of thisTab
+                            set end of starFlags to isFavorite of thisTab
+                        end repeat
                         copy {i as integer, ids, labels, addresses, pinnedFlags, starFlags} to end of allRows
                     end if
                 end repeat
                 if (id of window 1) is not wid or (index of active profile of w) is not cur then return {"again"}
+                set finalID to ""
+                try
+                    set finalID to id of active tab of w
+                end try
+                if finalID is not activeID then return {"again"}
                 return {"ok", wid, cur, names, activeID, allRows}
             end if
             if pnum < 1 or pnum > (count names) then return {"stale"}

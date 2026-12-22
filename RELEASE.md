@@ -1,12 +1,15 @@
-# ArcLook 0.5.0
+# ArcLook 0.6.0
 
 Tested on Apple silicon with Dia 1.63.0 on December 22, 2026. The companion is built locally, signed ad hoc with the hardened runtime and run outside Dia. It has no updater or login item.
 
-## Arc View
+## Windowed sidebar
 
-On the test Mac, normal view and macOS fullscreen both kept the top toolbar. I clicked the **Arc View** bookmark on the bookmarks bar on a local HTTP page. The page filled the display, Dia’s address field disappeared and the sidebar showed the host and port above favorites. Clicking the address opened the full URL. Escape closed the panel and then restored the title and toolbar. I closed the test window, restored the bookmarks bar setting and reconnected the original window.
+This version retires the per-page fullscreen bookmark. The sidebar and command bar work in an ordinary window. Dia keeps the address field and site controls at the top.
 
-This verifies page fullscreen on one display. It does not establish a persistent theme, compatibility with every site or support for every zoom level. The bookmark runs on demand. It does not modify Dia’s files, updater or policies.
+- On the development Mac, two temporary local tabs opened through ArcLook. Repeated sidebar clicks and a burst of five clicks selected the intended final tab. The existing tabs stayed in place. A click highlights the target immediately while Dia confirms the change.
+- Tested pairing two regular windows with the same profiles. A request with a mismatched window ID was rejected. The first visit to the second window loaded its own tab list. Later switches reused the cached layout. An initial test lost the panel during bookmark cleanup. After adding retries, opening and closing Bookmarks, toggling the bookmarks bar and switching windows kept the sidebar available.
+- Checked the calendar tile, local site icons and current-address panel. Closed temporary tabs and restored the prior windows and bookmarks bar setting.
+- Offline tests exercise 60 focus and ordering changes, a redirected pin, folder and scroll restoration, two separate window states, transient read errors and isolated favicon databases. Exact-page selection, fallback to Arc, site-wide ranking and origin isolation use generated fixtures.
 
 ## Companion checks
 
@@ -39,10 +42,9 @@ Tested with the official Dia for Mac on Apple silicon, December 22, 2026.
 
 The signature check verifies update defaults. The active switch must be checked in Dia. A successful check cannot guarantee future updates.
 
-For contributors with Node and jsdom, run the three offline test suites.
+For contributors with Node and jsdom, run the two offline test suites.
 
 ```sh
-node tests/arc-view.test.cjs
 node tests/appearance.test.cjs
 node tests/recovery.test.cjs
 ```

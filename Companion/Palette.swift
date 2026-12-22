@@ -119,45 +119,73 @@ struct ArcStyles {
   }
 }
 
+struct IconKey: Hashable {
+  let page: String
+  let origin: String
+
+  init?(_ site: Site) {
+    guard var url = URLComponents(string: site.address), let host = url.host, !host.isEmpty,
+      let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+      url.user == nil, url.password == nil
+    else { return nil }
+    url.scheme = scheme
+    url.host = host.lowercased()
+    url.fragment = nil
+    if url.path.isEmpty { url.path = "/" }
+    guard let page = url.string else { return nil }
+    self.page = page
+    url.path = "/"
+    url.query = nil
+    guard let origin = url.string else { return nil }
+    self.origin = origin
+  }
+}
+
 final class SiteArt {
   private let images = NSCache<NSString, NSImage>()
-  private var pending = Set<String>(), checked = [String: Date]()
+  private var pending = Set<IconKey>(), checked = [IconKey: Date]()
+  private var generation = 0
   private let queue = DispatchQueue(label: "arc.look.icons", qos: .utility)
   var refresh: (() -> Void)?
   var useSaved = false
   init() { images.countLimit = 400 }
   func clear() {
+    generation += 1
+    pending.removeAll()
     images.removeAllObjects()
     checked.removeAll()
   }
   func image(_ site: Site) -> NSImage? {
-    guard useSaved, !site.host.isEmpty, var url = URLComponents(string: site.address),
-      ["http", "https"].contains(url.scheme?.lowercased() ?? "")
-    else { return nil }
-    url.user = nil
-    url.password = nil
-    url.path = "/"
-    url.query = nil
-    url.fragment = nil
-    guard let key = url.string else { return nil }
-    if let hit = images.object(forKey: key as NSString) { return hit }
-    if pending.contains(key) || (checked[key]?.timeIntervalSinceNow ?? -120) > -60 { return nil }
+    guard useSaved, let key = IconKey(site) else { return nil }
+    let name = ("page:" + key.page) as NSString
+    if let hit = images.object(forKey: name) { return hit }
+    // Keep the previous image for this origin while looking up a more
+    // specific page icon. Never reuse a tab's image across origins.
+    let origin = ("site:" + key.origin) as NSString
+    let previous = images.object(forKey: origin)
+    if pending.contains(key) || (checked[key]?.timeIntervalSinceNow ?? -120) > -60 {
+      return previous
+    }
+    let revision = generation
     pending.insert(key)
     queue.async { [weak self] in
       let mark = Self.read(key)
       DispatchQueue.main.async {
-        guard let self else { return }
+        guard let self, self.generation == revision else { return }
         self.pending.remove(key)
         guard self.useSaved else { return }
         if let mark {
-          self.images.setObject(Self.badge(mark), forKey: key as NSString)
+          let image = Self.badge(mark)
+          self.images.setObject(image, forKey: ("page:" + key.page) as NSString)
+          self.images.setObject(image, forKey: ("site:" + key.origin) as NSString)
           self.refresh?()
         } else {
+          if self.checked.count >= 400 { self.checked.removeAll() }
           self.checked[key] = Date()
         }
       }
     }
-    return nil
+    return previous
   }
   // White marks on transparent backgrounds need their own dark plate.
   static func badge(_ image: CGImage) -> NSImage {
@@ -188,42 +216,67 @@ final class SiteArt {
       return true
     }
   }
-  static func read(_ origin: String) -> CGImage? {
+  // The same host can serve multiple apps. Use its exact page in Dia
+  // first, then an exact Arc match, then the most common icon on this site.
+  // A recent redirect can leave another site’s artwork in the same cache.
+  static func read(
+    _ key: IconKey,
+    base: URL = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Application Support")
+  ) -> CGImage? {
     let fm = FileManager.default
-    let root = fm.homeDirectoryForCurrentUser.appendingPathComponent(
-      "Library/Application Support/Dia/User Data")
-    let sql =
-      "SELECT b.image_data FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id=m.icon_id WHERE m.page_url>=? AND m.page_url<? AND length(b.image_data) BETWEEN 1 AND 1048576 ORDER BY m.page_url,b.width DESC LIMIT 6"
-    for dir in ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).sorted()
-    where dir == "Default" || dir.hasPrefix("Profile ") {
-      let url = root.appendingPathComponent(dir).appendingPathComponent("Favicons")
-      guard fm.fileExists(atPath: url.path) else { continue }
-      var db: OpaquePointer?
-      var st: OpaquePointer?
-      defer {
-        sqlite3_finalize(st)
-        sqlite3_close(db)
+    var files = [URL]()
+    for browser in ["Dia", "Arc"] {
+      let root = base.appendingPathComponent(browser + "/User Data")
+      for dir in ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).sorted()
+      where dir == "Default" || dir.hasPrefix("Profile ") {
+        let profile = root.appendingPathComponent(dir)
+        let url = profile.appendingPathComponent("Favicons")
+        guard (try? profile.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == false,
+          let attrs = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey]),
+          attrs.isSymbolicLink == false, attrs.isRegularFile == true
+        else { continue }
+        files.append(url)
       }
-      guard
-        sqlite3_open_v2(
-          url.absoluteString + "?immutable=1", &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil)
-          == SQLITE_OK, sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK
-      else { continue }
-      let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-      sqlite3_bind_text(st, 1, origin, -1, transient)
-      sqlite3_bind_text(st, 2, String(origin.dropLast()) + "0", -1, transient)
-      while sqlite3_step(st) == SQLITE_ROW {
-        guard let bytes = sqlite3_column_blob(st, 0) else { continue }
-        let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(st, 0)))
-        let opts =
-          [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: 48,
-          ] as CFDictionary
-        if let src = CGImageSourceCreateWithData(data as CFData, nil),
-          let image = CGImageSourceCreateThumbnailAtIndex(src, 0, opts)
-        {
-          return image
+    }
+    for exact in [true, false] {
+      let condition = exact ? "page_url=?1" : "page_url>=?1 AND page_url<?2"
+      let sql = """
+        SELECT b.image_data FROM (
+          SELECT icon_id, count(*) AS uses FROM icon_mapping WHERE \(condition)
+          GROUP BY icon_id ORDER BY uses DESC LIMIT 6
+        ) AS ranked JOIN favicon_bitmaps b ON b.icon_id=ranked.icon_id
+        WHERE length(b.image_data) BETWEEN 1 AND 1048576
+        ORDER BY ranked.uses DESC,b.width DESC,b.last_updated DESC LIMIT 6
+        """
+      for url in files {
+        var db: OpaquePointer?
+        var st: OpaquePointer?
+        defer {
+          sqlite3_finalize(st)
+          sqlite3_close(db)
+        }
+        guard
+          sqlite3_open_v2(
+            url.absoluteString + "?immutable=1", &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil)
+            == SQLITE_OK, sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK
+        else { continue }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        sqlite3_bind_text(st, 1, exact ? key.page : key.origin, -1, transient)
+        if !exact { sqlite3_bind_text(st, 2, String(key.origin.dropLast()) + "0", -1, transient) }
+        while sqlite3_step(st) == SQLITE_ROW {
+          guard let bytes = sqlite3_column_blob(st, 0) else { continue }
+          let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(st, 0)))
+          let opts =
+            [
+              kCGImageSourceCreateThumbnailFromImageAlways: true,
+              kCGImageSourceThumbnailMaxPixelSize: 48,
+            ] as CFDictionary
+          if let src = CGImageSourceCreateWithData(data as CFData, nil),
+            let image = CGImageSourceCreateThumbnailAtIndex(src, 0, opts)
+          {
+            return image
+          }
         }
       }
     }

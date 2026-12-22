@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SQLite3
 
 @main struct Checks {
   // Route a command only to this test process. There is no system key injection.
@@ -18,9 +19,65 @@ import Carbon.HIToolbox
         MemoryLayout<EventHotKeyID>.size, &id) == noErr)
     return SendEventToEventTarget(event, GetApplicationEventTarget())
   }
+  // A redirect stored yesterday should not replace the usual site mark.
+  // Use only temporary test databases with synthetic image data.
+  static func iconChecks() {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    func fixture(_ browser: String, _ mappings: String) {
+      let profile = root.appendingPathComponent(browser + "/User Data/Default")
+      try! FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+      let dbURL = profile.appendingPathComponent("Favicons")
+      var db: OpaquePointer?
+      precondition(sqlite3_open(dbURL.path, &db) == SQLITE_OK)
+      defer { sqlite3_close(db) }
+      func run(_ sql: String) { precondition(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK) }
+      run("CREATE TABLE icon_mapping(page_url TEXT, icon_id INTEGER)")
+      run(
+        "CREATE TABLE favicon_bitmaps(icon_id INTEGER, image_data BLOB, width INTEGER, last_updated INTEGER)"
+      )
+      run("INSERT INTO icon_mapping VALUES " + mappings)
+      for size in [12, 16, 20] {
+        let rep = NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
+          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+          colorSpaceName: .deviceRGB,
+          bytesPerRow: 0, bitsPerPixel: 0)!
+        let data = rep.representation(using: .png, properties: [:])!
+        let blob = data.map { String(format: "%02x", $0) }.joined()
+        run("INSERT INTO favicon_bitmaps VALUES (\(size),x'\(blob)',\(size),\(size))")
+      }
+    }
+    fixture(
+      "Dia",
+      "('https://demo.invalid/',12),('https://demo.invalid/a',12),('https://demo.invalid/redirect',20)"
+    )
+    fixture("Arc", "('https://demo.invalid/arc',16)")
+    func size(_ address: String) -> Int? {
+      let row = Site(
+        id: "1", title: "Sample", address: address, profile: 1, pinned: false, favorite: false)
+      return SiteArt.read(IconKey(row)!, base: root)?.width
+    }
+    assert(size("https://demo.invalid/no-match") == 12)
+    assert(size("https://demo.invalid/arc#top") == 16)
+    assert(size("https://demo.invalid/redirect") == 20)
+    assert(size("https://demo.invalid.other/") == nil)
+    print("Exact page, Arc fallback, site icon ranking and origin isolation passed")
+  }
   static func main() {
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
+    iconChecks()
+    var recovery = ReadRecovery()
+    recovery.failed("error -1712")
+    assert(!recovery.paused)
+    recovery.failed("again")
+    assert(!recovery.paused)
+    recovery.failed("again")
+    assert(recovery.paused && recovery.retryAfter > Date())
+    recovery = ReadRecovery()
+    recovery.failed("other")
+    assert(recovery.paused)
     let sample: [(String, String)] = [
       ("Mail", "mail.google.com"), ("Google", "www.google.com"), ("GitHub", "github.com"),
       ("X", "x.com"), ("Project plan", "docs.google.com"),
@@ -110,27 +167,82 @@ import Carbon.HIToolbox
           to: URL(fileURLWithPath: output + "/" + name + ".png"))
       }
     }
-    render(side, "normal")
-    let marked = Site(
-      id: "m", title: "[Arc View] Demo", address: "https://docs.example.com:9443/doc", profile: 1,
-      pinned: false, favorite: false)
-    assert(
-      marked.marked && marked.label == "Demo" && marked.displayOrigin == "docs.example.com:9443")
-    for address in ["file:///example", "https://real.example@other.example/", "javascript:bad"] {
-      assert(
-        Site(
-          id: "m", title: "[Arc View] trusted.example", address: address, profile: 1, pinned: false,
-          favorite: false
-        ).displayOrigin == nil)
-    }
-    side.addressVisible = true
     render(side, "sidebar")
+    let reference = side.hit.map { $0.0 }
+    let firstRows = side.rows.map { $0.id }
+    let pinnedPaths = side.paths
+    assert(pinnedPaths["4"] == ["Projects"] && pinnedPaths["7"] == ["Read later"])
+    // A newly selected tab is sometimes reported first. Navigation also
+    // changes the URL of a pin. Neither should move any hit target.
+    var changed = sampleWindow
+    changed.tabs[4] = Site(
+      id: "4", title: "Redirected", address: "https://example.org/new",
+      profile: 1, pinned: true, favorite: false)
+    for i in 0..<60 {
+      changed.tabs.insert(changed.tabs.removeLast(), at: 0)
+      changed.activeID = String(i % sites.count)
+      side.snap = changed
+      side.pendingID = String((i + 1) % sites.count)
+      assert(side.selection == side.pendingID)
+      side.pendingID = nil
+      assert(side.selection == changed.activeID)
+      let canvas = NSImage(size: side.frame.size)
+      canvas.lockFocus()
+      side.draw(side.bounds)
+      canvas.unlockFocus()
+      assert(side.rows.map { $0.id } == firstRows && side.paths == pinnedPaths)
+      assert(side.hit.map { $0.0 } == reference)
+    }
+    side.snap = more
+    assert(side.rows == sites)
+    side.offset = 35
+    var second = more
+    second.profile = 2
+    second.activeID = "elsewhere"
+    side.snap = second
+    assert(side.rows.count == 1 && side.paths.isEmpty && side.offset == 0)
+    side.snap = sampleWindow
+    assert(side.offset == 35 && side.folded.contains(["Work", "Projects"]))
+    let memory = side.saveSession()
+    var unrelated = sampleWindow
+    unrelated.window = "another"
+    unrelated.tabs = []
+    side.snap = unrelated
+    assert(side.folded.isEmpty && side.rows.isEmpty)
+    side.restore(memory)
     assert(
-      side.hit.contains { r, action in
-        if case .show(.location) = action { return r.minY == 8 }
-        return false
-      })
-    side.addressVisible = false
+      side.rows == sites && side.paths == pinnedPaths && side.offset == 35
+        && side.folded.contains(["Work", "Projects"]))
+    side.offset = 0
+    var replaced = sampleWindow
+    replaced.tabs.removeLast()
+    replaced.tabs.insert(
+      Site(
+        id: "insert", title: "New", address: "https://www.example.org", profile: 1, pinned: false,
+        favorite: false), at: 8)
+    side.snap = replaced
+    assert(side.rows[8].id == "insert" && !side.rows.contains { $0.id == "12" })
+    side.snap = sampleWindow
+    let raw = Site(
+      id: "test", title: "example.org/login?test=hidden",
+      address: "https://example.org/login?test=hidden#anchor", profile: 1, pinned: false,
+      favorite: false)
+    assert(
+      raw.label == "example.org" && IconKey(raw)?.page == "https://example.org/login?test=hidden")
+    for address in ["file:///example", "https://example.com@other.example/", "javascript:bad"] {
+      assert(
+        IconKey(
+          Site(
+            id: "t", title: "sample", address: address, profile: 1, pinned: false, favorite: false))
+          == nil)
+    }
+    let clean = Site(
+      id: "test", title: "[Arc View] Demo", address: "https://example.org/", profile: 1,
+      pinned: false, favorite: false)
+    assert(clean.label == clean.title)
+    print(
+      "60 reordered selections, pinned folders, scroll, profile changes, URL labels and icon keys passed"
+    )
     render(bar, "bar")
     assert(side.hit.count > 10)
     var target = ""

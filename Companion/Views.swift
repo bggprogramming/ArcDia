@@ -36,13 +36,23 @@ func symbol(
 }
 func icon(_ t: Site, _ x: CGFloat, _ y: CGFloat, _ s: CGFloat, _ art: SiteArt) {
   let r = Box(x: x - s / 2, y: y - s / 2, width: s, height: s)
-  if let image = art.image(t) {
-    roundBox(r, 3, .white)
+  // A cached Google Calendar tile may show the date of the last visit.
+  // Use today's local day for this dynamic icon.
+  if art.useSaved && t.host == "calendar.google.com" {
+    roundBox(r, s * 0.2, rgb(0x3979e6))
+    label(
+      String(Calendar.current.component(.day, from: Date())), r.minX, y, s, s * 0.59, .white, .bold,
+      .center)
+  } else if let image = art.image(t) {
     image.draw(
       in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
       hints: [.interpolation: NSImageInterpolation.high])
   } else {
-    let host = t.host.isEmpty ? t.label : t.host
+    guard !t.host.isEmpty else {
+      symbol("globe", x, y, s * 0.83, .systemGray, .medium)
+      return
+    }
+    let host = t.host
     let seed = host.utf8.reduce(0) { ($0 * 31 + Int($1)) % 360 }
     roundBox(
       r, 4,
@@ -102,21 +112,84 @@ class Canvas: NSView {
   }
   override func mouseUp(with e: NSEvent) { dragging = false }
 }
+// Dia can change the ordering of an enumeration on focus. Keep an
+// independent order for each profile and never derive a pinned tab's
+// folder again just because that tab navigated.
+struct TabLayout {
+  var order = [String]()
+  var folders = [String: [String]]()
+  var scroll: CGFloat = 0
+
+  mutating func update(_ incoming: [Site], style: SpaceStyle) -> [Site] {
+    let byID = Dictionary(incoming.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    order.removeAll { byID[$0] == nil }
+    var known = Set(order)
+    for (i, row) in incoming.enumerated() where known.insert(row.id).inserted {
+      order.insert(row.id, at: min(i, order.count))
+    }
+    folders = folders.filter { byID[$0.key]?.pinned == true && byID[$0.key]?.favorite == false }
+    for row in incoming where row.pinned && !row.favorite && folders[row.id] == nil {
+      if !row.host.isEmpty { folders[row.id] = style.folders[keyForLink(row.address)] ?? [] }
+    }
+    return order.compactMap { byID[$0] }
+  }
+}
+
 final class Sidebar: Canvas {
+  struct Session {
+    var snap: Snapshot
+    var layouts = [Int: TabLayout]()
+    var folded = Set<[String]>()
+    var offset: CGFloat = 0
+  }
+  func saveSession() -> Session {
+    Session(snap: snap, layouts: layouts, folded: folded, offset: offset)
+  }
+  func restore(_ session: Session) {
+    snap = session.snap
+    layouts = session.layouts
+    folded = session.folded
+    offset = session.offset
+    pendingID = nil
+    updateRows()
+  }
+  private var layouts = [Int: TabLayout]()
+  private(set) var rows = [Site]()
+  private(set) var paths = [String: [String]]()
+  var pendingID: String? { didSet { if pendingID != oldValue { needsDisplay = true } } }
+  var selection: String { pendingID ?? snap.activeID }
   var snap = Snapshot() {
     didSet {
-      if oldValue.profile != snap.profile { offset = 0 }
-      needsDisplay = true
+      if oldValue.window != snap.window || oldValue.names != snap.names {
+        layouts.removeAll()
+        folded.removeAll()
+        offset = 0
+      } else if oldValue.profile != snap.profile {
+        layouts[oldValue.profile, default: TabLayout()].scroll = offset
+        offset = layouts[snap.profile]?.scroll ?? 0
+      }
+      updateRows()
     }
   }
-  var styles = ArcStyles()
+  func updateRows() {
+    var layout = layouts[snap.profile] ?? TabLayout()
+    rows = layout.update(snap.current, style: style)
+    paths = layout.folders
+    layouts[snap.profile] = layout
+    needsDisplay = true
+  }
+  var styles = ArcStyles() {
+    didSet {
+      layouts.removeAll()
+      updateRows()
+    }
+  }
   var art = SiteArt()
   var folded = Set<[String]>()
   var offset: CGFloat = 0, limit: CGFloat = 0
   var style: SpaceStyle { styles.spaces[snap.name] ?? SpaceStyle() }
   var palette: Palette { style.palette ?? Palette.fallback(snap.profile) }
   var showsNewTabHint = true
-  var addressVisible = false { didSet { if oldValue != addressVisible { needsDisplay = true } } }
   override func scrollWheel(with e: NSEvent) {
     offset = max(0, min(limit, offset - e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 24)))
     needsDisplay = true
@@ -140,48 +213,24 @@ final class Sidebar: Canvas {
     if let gradient = NSGradient(colors: p.stops.count == 1 ? p.stops + p.stops : p.stops) {
       gradient.draw(in: bg, angle: 60)
     }
-    let tabs = snap.current
+    let tabs = rows
     let active = tabs.first { $0.id == snap.activeID }
     var y: CGFloat = 8
-    if addressVisible {
-      let box = Box(x: 8, y: y, width: tile, height: 36)
-      let hover = box.contains(pointer)
-      roundBox(box, 12, ink.withAlphaComponent(hover ? 0.14 : 0.085))
-      hit.append((box, .show(.location)))
-      let origin = active?.displayOrigin
-      let text = origin ?? "Search or enter URL"
-      let a = NSMutableParagraphStyle()
-      a.lineBreakMode = .byTruncatingHead
-      let attr = NSAttributedString(
-        string: text,
-        attributes: [
-          .font: NSFont.systemFont(ofSize: 13, weight: .medium),
-          .foregroundColor: ink.withAlphaComponent(0.9), .paragraphStyle: a,
-        ])
-      attr.draw(
-        in: Box(x: 20, y: round(box.midY - attr.size().height / 2), width: tile - 54, height: 20))
-      if origin != nil {
-        let button = Box(x: w - 45, y: y, width: 36, height: 36)
-        symbol(
-          "link", button.midX, box.midY, 13,
-          button.contains(pointer) ? ink : ink.withAlphaComponent(0.64), .semibold)
-        hit.append((button, .copy))
-      }
-      y = box.maxY + 8
-    }
     let saved = tabs.filter { $0.favorite }
     if !saved.isEmpty {
-      let count = min(4, saved.count)
+      let count = min(4, max(3, Int(w / 74)))
       for (i, t) in saved.enumerated() {
-        let columns = min(count, saved.count - i / count * count)
+        let columns = count
         let width = (tile - 8 * CGFloat(columns - 1)) / CGFloat(columns)
         let box = Box(
           x: 8 + CGFloat(i % count) * (width + 8), y: y + CGFloat(i / count) * 55, width: width,
           height: 47)
-        roundBox(box, 12, box.contains(pointer) ? NSColor.white.withAlphaComponent(0.98) : p.chip)
+        let selected = t.id == selection
+        let fill = selected ? p.chip : NSColor.white.withAlphaComponent(p.dark ? 0.095 : 0.54)
+        roundBox(box, 11, box.contains(pointer) ? p.chip : fill)
         icon(t, box.midX, box.midY, 20, art)
         hit.append((box, .focus(t)))
-        if t.id == snap.activeID {
+        if t.id == selection {
           p.accent.withAlphaComponent(0.7).setStroke()
           NSBezierPath(roundedRect: box, xRadius: 12, yRadius: 12).stroke()
         }
@@ -198,10 +247,8 @@ final class Sidebar: Canvas {
       )
       hit.append((rect, action))
     }
-    if !addressVisible {
-      if let active, !active.host.isEmpty { tool("link", w - 88, .copy) }
-      tool("magnifyingglass", w - 56, .show(.location))
-    }
+    if let active, !active.host.isEmpty { tool("link", w - 88, .copy) }
+    tool("magnifyingglass", w - 56, .show(.location))
     tool("ellipsis", w - 24, .menu)
     let top = y + 43
     let bottom = h - 49
@@ -222,10 +269,10 @@ final class Sidebar: Canvas {
     }
     func tab(_ t: Site, _ level: Int) {
       let (box, hover) = row()
-      let x = CGFloat(min(level, 4)) * 20 + 25
-      if t.id == snap.activeID { roundBox(box, 12, p.chip) }
+      let x = CGFloat(min(level, 4)) * 16 + 25
+      if t.id == selection { roundBox(box, 12, p.chip) }
       icon(t, x, box.midY, 16, art)
-      label(t.label, x + 18, box.midY, w - x - (hover ? 62 : 36), 14, ink)
+      label(t.label, x + 18, box.midY, w - x - (!t.pinned && hover ? 62 : 36), 14, ink)
       hit.append((box.intersection(clip), .focus(t)))
       if hover && !t.pinned && !t.favorite {
         let b = Box(x: w - 39, y: box.midY - 12, width: 24, height: 24)
@@ -235,9 +282,8 @@ final class Sidebar: Canvas {
       }
     }
     let pins = tabs.filter { $0.pinned && !$0.favorite }
-    let map = style
     if !pins.isEmpty {
-      let paths = pins.map { map.folders[keyForLink($0.address)] ?? [] }
+      let paths = pins.map { self.paths[$0.id] ?? [] }
       func drawGroup(_ path: [String]) {
         var shown = Set<String>()
         for (t, parts) in zip(pins, paths) where parts.starts(with: path) {
@@ -250,7 +296,7 @@ final class Sidebar: Canvas {
           let key = path + [name]
           let full = [snap.name] + key
           let (r, _) = row()
-          let x = 25 + CGFloat(min(4, path.count)) * 20
+          let x = 25 + CGFloat(min(4, path.count)) * 16
           let open = !folded.contains(full)
           symbol(open ? "folder.fill" : "folder", x, r.midY, 16, p.accent, .semibold)
           label(name, x + 18, r.midY, w - x - 32, 14, ink, .semibold)

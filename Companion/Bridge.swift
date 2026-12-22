@@ -9,22 +9,18 @@ struct Site: Equatable, Codable {
     else { return "" }
     return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
   }
-  // This page-controlled hint is cosmetic only. Never use it to derive a URL,
-  // enable permissions, attach a window or invoke a browser command.
-  static let layoutMarker = "[Arc View] "
-  var marked: Bool { title.hasPrefix(Self.layoutMarker) }
   var label: String {
-    let text = marked ? String(title.dropFirst(Self.layoutMarker.count)) : title
-    return text.isEmpty ? (host.isEmpty ? "New Tab" : host) : text
-  }
-  var displayOrigin: String? {
-    guard let url = URL(string: address), let scheme = url.scheme?.lowercased(),
-      scheme == "http" || scheme == "https", let raw = url.host, !raw.isEmpty,
-      url.user == nil, url.password == nil,
-      raw.utf8.allSatisfy({ (33...126).contains($0) })
-    else { return nil }
-    let port = url.port.map { ":" + String($0) } ?? ""
-    return (scheme == "http" ? "http://" : "") + raw.lowercased() + port
+    let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    if text.isEmpty { return host.isEmpty ? "New Tab" : host }
+    // Unloaded tabs can send a raw URL as the title. Keep query parameters
+    // and fragments out of the sidebar and search rows.
+    if !host.isEmpty
+      && (text == address || text.hasPrefix(host + "/")
+        || text.hasPrefix("www." + host + "/"))
+    {
+      return host
+    }
+    return text
   }
 }
 struct Snapshot: Equatable, Codable {
@@ -63,6 +59,7 @@ extension NSAppleEventDescriptor {
 struct ResultMessage: Codable {
   var state: String
   var snapshot: Snapshot?
+  var pairedWindow: String?
   init(_ value: String) { state = value }
   init(descriptor: NSAppleEventDescriptor) {
     let v = descriptor.array
@@ -73,6 +70,9 @@ struct ResultMessage: Codable {
     guard !s.window.isEmpty, s.names.indices.contains(s.profile - 1) else {
       state = "private"
       return
+    }
+    if state == "attached", v.count == 5, !v[4].text.isEmpty, v[4].text != s.window {
+      pairedWindow = v[4].text
     }
     if state == "ok" {
       guard v.count == 6 else {
@@ -101,6 +101,17 @@ struct ResultMessage: Codable {
               id: id, title: lists[1][i].text, address: lists[2][i].text, profile: index,
               pinned: lists[3][i].booleanValue, favorite: lists[4][i].booleanValue))
         }
+      }
+    }
+    if state == "ok" {
+      // A transition may produce an empty selection or duplicated rows.
+      // Keep the previous frame until the active tab belongs to this profile.
+      let rows = s.current
+      guard s.activeID.isEmpty || s.active != nil,
+        Set(rows.map { $0.id }).count == rows.count
+      else {
+        state = "again"
+        return
       }
     }
     snapshot = s

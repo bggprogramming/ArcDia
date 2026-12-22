@@ -35,6 +35,25 @@ struct Plane {
     }
   }
 }
+// Only offer a pair when exactly two window-sized Dia surfaces are visible.
+// Bind both the macOS window numbers and Dia's independent window IDs.
+func regularPair(_ pid: pid_t) -> [Int] {
+  guard
+    let windows = CGWindowListCopyWindowInfo(
+      [.optionOnScreenOnly, .excludeDesktopElements],
+      kCGNullWindowID) as? [Object]
+  else { return [] }
+  let ids = windows.compactMap { row -> Int? in
+    guard row[kCGWindowOwnerPID as String] as? pid_t == pid,
+      row[kCGWindowLayer as String] as? Int == 0,
+      let r = row[kCGWindowBounds as String] as? [String: CGFloat],
+      (r["Width"] ?? 0) > 650, (r["Height"] ?? 0) > 380
+    else { return nil }
+    return row[kCGWindowNumber as String] as? Int
+  }
+  return ids.count == 2 ? ids : []
+}
+
 func plane(_ pid: pid_t) -> Plane? {
   guard let screen = NSScreen.screens.first,
     let info = CGWindowListCopyWindowInfo(
@@ -105,15 +124,36 @@ final class Popup: NSPanel {
     isFloatingPanel = true
     animationBehavior = .none
     collectionBehavior = [
-      .transient, .ignoresCycle, .fullScreenAuxiliary, .canJoinAllSpaces, .canJoinAllApplications,
+      .transient, .ignoresCycle, .fullScreenNone, .moveToActiveSpace,
     ]
     contentView = view
     acceptsMouseMovedEvents = true
     title = search ? "ArcLook Search" : "ArcLook Sidebar"
   }
 }
+// Keep the last frame during a brief failure in the same window. A wrong
+// target must hide immediately and cannot resume from a cached snapshot.
+struct ReadRecovery {
+  var misses = 0
+  var paused = false
+  var retryAfter = Date.distantPast
+  mutating func failed(_ reason: String, now: Date = Date()) {
+    misses = min(misses + 1, 5)
+    paused = paused || ["layout", "other", "empty"].contains(reason) || misses >= 3
+    retryAfter = now.addingTimeInterval(paused ? 1.5 : 0.18)
+  }
+}
+
 final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let side = Sidebar(), bar = SearchView(), art = SiteArt(), client = Client()
+  // An all-profile search can take hundreds of milliseconds. Keep tab
+  // actions independent so a click never waits behind the search read.
+  let commands = Client()
+  var queuedFocus: Site?
+  var alternate = [Int: Sidebar.Session]()
+  var operation = 0
+  var recovery = ReadRecovery()
+  var nativeSidebar = UserDefaults.standard.bool(forKey: "useDiaSidebar")
   lazy var rail = Popup(side, false)
   lazy var panel = Popup(bar, true)
   var status: NSStatusItem!
@@ -182,19 +222,35 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let a = NSAlert()
     a.messageText = "Bring back the Arc sidebar"
     a.informativeText =
-      "Connect the front regular Dia window. ArcLook uses macOS Automation to read tab titles and URLs, switch tabs and profiles, and open or close tabs. It can match folders from your Arc sidebar and use saved site icons locally. Dia keeps its toolbar and updater. ⌘T starts a new tab and ⌘L edits the current address.\n\nKeep the native sidebar visible. Drag the right edge of ArcLook to fit. Use the menu bar sidebar icon to hide it or quit."
+      "Connect the front regular Dia window. ArcLook uses macOS Automation to read tab titles and URLs, switch tabs and profiles, and open or close tabs. It can match folders from your Arc sidebar and use saved site icons locally. Dia keeps its toolbar and updater. ⌘T starts a new tab and ⌘L edits the current address.\n\nKeep the native sidebar visible. Drag the right edge of ArcLook to fit. Switch to Dia’s native sidebar or quit from the menu bar."
     a.addButton(withTitle: "Connect to Dia")
     a.addButton(withTitle: "Quit")
     let options = NSButton(
-      checkboxWithTitle: "Use local Arc themes, folder names and cached Dia icons", target: nil,
+      checkboxWithTitle: "Use local Arc themes, folders and cached Dia and Arc icons", target: nil,
       action: nil)
     options.sizeToFit()
     options.state = .on
-    a.accessoryView = options
+    let both = NSButton(
+      checkboxWithTitle: "Connect both visible windows (regular windows only)", target: nil,
+      action: nil)
+    both.state = .off
+    both.sizeToFit()
+    if let app = browser(), regularPair(app.processIdentifier).count == 2 {
+      let group = NSStackView(views: [options, both])
+      group.orientation = .vertical
+      group.alignment = .leading
+      group.spacing = 6
+      group.frame.size = NSSize(
+        width: max(options.frame.width, both.frame.width),
+        height: options.frame.height + both.frame.height + 6)
+      a.accessoryView = group
+    } else {
+      a.accessoryView = options
+    }
     NSApp.activate(ignoringOtherApps: true)
     if a.runModal() == .alertFirstButtonReturn {
       art.useSaved = options.state == .on
-      attach()
+      connect(pair: both.state == .on)
     } else {
       NSApp.terminate(nil)
     }
@@ -214,7 +270,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
       entry("Edit current address", #selector(location))
     }
     entry("Connect front Dia window", #selector(attach))
-    if binding != nil { entry("Hide sidebar and disconnect", #selector(disconnect)) }
+    if let app = browser(), regularPair(app.processIdentifier).count == 2 {
+      entry("Connect both regular Dia windows", #selector(pairWindows))
+    }
+    if binding != nil { entry("Disconnect from Dia", #selector(disconnect)) }
     for mode in BarMode.allCases {
       let option =
         mode.enabled ? "Give " + mode.label + " back to Dia" : "Use " + mode.label + " for ArcLook"
@@ -226,9 +285,16 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     entry(
       art.useSaved ? "Turn off local artwork and folders" : "Use Arc folders and local site icons",
       #selector(toggleArt))
-    entry("Reset sidebar width", #selector(resetWidth))
+    entry(
+      nativeSidebar ? "Use ArcLook sidebar" : "Use Dia’s native sidebar", #selector(toggleSidebar))
+    if !nativeSidebar { entry("Reset sidebar width", #selector(resetWidth)) }
     menu.addItem(.separator())
     entry("Quit ArcLook", #selector(quit))
+  }
+  @objc func toggleSidebar() {
+    nativeSidebar.toggle()
+    UserDefaults.standard.set(nativeSidebar, forKey: "useDiaSidebar")
+    position()
   }
   @objc func resetWidth() {
     width = 254
@@ -253,12 +319,18 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc func toggleArt() {
     art.useSaved.toggle()
     art.clear()
+    for id in Array(alternate.keys) {
+      alternate[id]?.layouts.removeAll()
+      alternate[id]?.folded.removeAll()
+    }
     side.styles = art.useSaved ? .fromDisk() : ArcStyles()
     side.needsDisplay = true
   }
   @objc func disconnect() {
     revision += 1
     binding = nil
+    alternate.removeAll()
+    recovery = ReadRecovery()
     hide()
     side.snap = Snapshot()
     bar.snap = Snapshot()
@@ -279,7 +351,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     NSApp.activate(ignoringOtherApps: true)
     a.runModal()
   }
-  @objc func attach() {
+  @objc func attach() { connect(pair: false) }
+  @objc func pairWindows() { connect(pair: true) }
+  func connect(pair: Bool) {
     disconnect()
     guard let app = browser(), verified(app), let front = plane(app.processIdentifier) else {
       problem(
@@ -289,10 +363,15 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     pid = app.processIdentifier
     let rev = revision
+    let windows = pair ? regularPair(pid) : []
+    if pair && (windows.count != 2 || windows.first != front.id) {
+      problem("Show both regular Dia windows or connect one window.")
+      return
+    }
     state = "Connecting…"
     app.activate(options: [])
     if art.useSaved { side.styles = ArcStyles.fromDisk() }
-    client.request("attach", Snapshot()) { [weak self] res in
+    client.request(pair ? "pair" : "attach", Snapshot()) { [weak self] res in
       guard let self, self.revision == rev else { return }
       guard let snap = res.snapshot, res.state == "attached" else {
         let reason =
@@ -307,6 +386,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.problem("The active window changed. Try connecting again.")
         return
       }
+      if pair {
+        guard let other = res.pairedWindow, regularPair(self.pid) == windows else {
+          self.problem(
+            "Both regular windows must stay visible and share profiles. Try connecting one window.")
+          return
+        }
+        self.alternate[windows[1]] = Sidebar.Session(snap: Snapshot(window: other))
+      }
       self.side.snap = snap
       self.binding = front
       self.nextRead = .distantPast
@@ -317,6 +404,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   func hide() {
     pendingMode = nil
+    queuedFocus = nil
+    side.pendingID = nil
     waitingForKeys = false
     shortcuts.update([])
     if visible {
@@ -333,16 +422,52 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     return f
   }
   func tick() {
-    guard binding != nil else { return }
+    guard let bound = binding else { return }
+    if !alternate.isEmpty, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+      let front = plane(pid), front.id != bound.id,
+      let session = alternate.removeValue(forKey: front.id)
+    {
+      // Keep the two lists separate. Ignore any late replies for the previous window.
+      revision += 1
+      alternate[bound.id] = side.saveSession()
+      recovery = ReadRecovery()
+      if session.snap.tabs.isEmpty || !visible || front.fillsDisplay {
+        hide()
+      } else {
+        dismiss()
+        pendingMode = nil
+        queuedFocus = nil
+      }
+      reading = false
+      acting = false
+      binding = front
+      side.restore(session)
+      position()
+      nextRead = .distantPast
+    }
     guard let b = match() else {
       hide()
       state = "Paused"
       if browser()?.processIdentifier != pid { disconnect() }
       return
     }
+    if Date() < recovery.retryAfter { return }
+    if visible && !nativeSidebar && !b.fillsDisplay && !rail.isVisible { position() }
     // A user can hit ⌘T immediately after returning to the browser. Capture the
     // intent now and show it only after we have a fresh snapshot of this window.
-    if !visible && !waitingForKeys {
+    if !visible && !waitingForKeys && !recovery.paused {
+      // Reuse the last frame for this exact window when focus returns.
+      // No waiting on Apple Events before reattaching the same sidebar.
+      if !side.snap.tabs.isEmpty && !b.fillsDisplay {
+        binding = b
+        visible = true
+        nextRead = .distantPast
+        state = "Connected"
+        position()
+        syncKeys()
+      }
+    }
+    if !visible && !waitingForKeys && !recovery.paused {
       waitingForKeys = true
       syncKeys()
     }
@@ -354,33 +479,47 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     if !reading && !acting && (Date() >= nextRead || !visible || fetchAll) {
       let rev = revision
+      let issue = operation
       let wide = fetchAll
       let check =
-        !b.fillsDisplay && !wide && visible && fullRead > Date() && nextRead != Date.distantPast
+        !wide && visible && fullRead > Date() && nextRead != Date.distantPast
       fetchAll = false
       reading = true
-      nextRead = Date().addingTimeInterval(b.fillsDisplay ? 0.65 : check ? 0.85 : 1.1)
+      nextRead = Date().addingTimeInterval(0.55)
       client.request(
         wide ? "search" : check ? "check" : "snapshot", side.snap, side.snap.profile,
         side.snap.activeID, String(side.snap.current.count)
       ) { [weak self] res in
         guard let self, self.revision == rev else { return }
         self.reading = false
-        guard self.match() != nil, !self.acting else { return }
-        if res.state == "same" { return }
-        if res.state == "again" {
-          self.nextRead = .distantPast
+        guard self.match() != nil, !self.acting, self.operation == issue else { return }
+        if res.state == "same" && self.visible {
+          self.recovery = ReadRecovery()
           return
         }
         guard let s = res.snapshot, s.window == self.side.snap.window, res.state == "ok" else {
-          self.disconnect()
-          self.state = "Reconnect · " + res.state
+          if res.state == "private" || res.state == "error -1743" {
+            self.disconnect()
+            self.state = "Reconnect · " + res.state
+            return
+          }
+          self.recovery.failed(res.state == "ok" ? "other" : res.state)
+          if self.recovery.paused {
+            self.hide()
+            self.state = "Waiting for Dia"
+          }
+          self.nextRead = .distantPast
           return
         }
-        self.fullRead = Date().addingTimeInterval(7)
-        if self.side.snap != s {
-          self.side.snap = s
-          if self.visible { self.position() }
+        self.recovery = ReadRecovery()
+        self.fullRead = Date().addingTimeInterval(4)
+        // An all-profile result belongs only to the search panel. Toggling
+        // search must never rebuild the sidebar or reorder its rows.
+        var local = s
+        local.tabs = s.current
+        if self.side.snap != local {
+          self.side.snap = local
+          for site in local.tabs { _ = self.art.image(site) }
         }
         if self.panel.isVisible {
           if self.bar.snap.profile != s.profile
@@ -415,21 +554,19 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
   func position() {
-    guard let f = binding?.rect else { return }
-    // Full-screen videos and ordinary Mac full screen keep their own controls.
-    let fullscreen = binding?.fillsDisplay == true
-    let arcView = fullscreen && side.snap.active?.marked == true
-    side.addressVisible = arcView
-    if fullscreen && !arcView {
+    guard let window = binding else { return }
+    guard visible, !nativeSidebar, !window.fillsDisplay else {
       if rail.isVisible { rail.orderOut(nil) }
       return
     }
-    rail.setFrame(
-      Box(
-        x: f.minX + 1, y: f.minY + 2, width: min(width, f.width * 0.46),
-        height: f.height - (arcView ? 4 : 45)),
-      display: true)
-    if visible && match() != nil && !rail.isVisible { rail.orderFrontRegardless() }
+    let f = window.rect
+    let frame = Box(
+      x: f.minX + 1, y: f.minY + 2, width: min(width, f.width * 0.46),
+      height: f.height - 45)
+    if rail.frame != frame { rail.setFrame(frame, display: true) }
+    if !rail.isVisible && match() != nil {
+      rail.orderFrontRegardless()
+    }
   }
   func positionSearch() {
     guard let r = binding?.rect else { return }
@@ -472,12 +609,23 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func action(_ op: String, _ index: Int, _ id: String = "", _ url: String = "") {
     guard !acting, match() != nil else { return }
     let rev = revision
+    operation += 1
     dismiss()
     acting = true
-    client.request(op, side.snap, index, id, url) { [weak self] res in
+    commands.request(op, side.snap, index, id, url) { [weak self] res in
       guard let self, self.revision == rev else { return }
       self.acting = false
       self.nextRead = .distantPast
+      if res.state == "done", op == "focus", index == self.side.snap.profile {
+        self.side.snap.activeID = id
+      }
+      if let target = self.queuedFocus, self.match() != nil {
+        self.queuedFocus = nil
+        self.action("focus", target.profile, target.id)
+        return
+      }
+      self.queuedFocus = nil
+      self.side.pendingID = nil
       if res.state != "done" {
         NSSound.beep()
         self.state = "Refresh · " + res.state
@@ -487,7 +635,15 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   func handle(_ action: Intent) {
     switch action {
-    case .focus(let site): self.action("focus", site.profile, site.id)
+    case .focus(let site):
+      guard match() != nil else { return }
+      if site.profile == side.snap.profile { side.pendingID = site.id }
+      if acting {
+        // Never drop the last click of a rapid sequence.
+        queuedFocus = site
+      } else {
+        self.action("focus", site.profile, site.id)
+      }
     case .close(let site): self.action("close", site.profile, site.id)
     case .show(let mode): show(mode)
     case .choose(let number): self.action("profile", number)
@@ -495,6 +651,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
       if side.folded.contains(path) { side.folded.remove(path) } else { side.folded.insert(path) }
       side.needsDisplay = true
     case .copy:
+      guard !acting else { return }
       if let t = side.snap.current.first(where: { $0.id == side.snap.activeID }), !t.host.isEmpty {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(t.address, forType: .string)
