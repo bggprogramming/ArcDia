@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>ArcLook · Color matcher for Dia</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#202227;--sub:#63656b;--line:#dededb;--violet:#5346ce;--paper:#f8f8f6;--card:#fff;--shade:#efefec}
+body{margin:0;font:15px/1.47 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
+header,main,footer{margin:auto;width:min(1140px,91vw)}header,footer,.row,.brand,.seg,.cap,.dots,.small,.navitem,.top,.setting{display:flex;align-items:center}
+header,footer,.row,.setting{justify-content:space-between;gap:16px}header{height:88px;border-bottom:1px solid var(--line)}
+.brand{font-weight:680;font-size:21px;letter-spacing:-.9px;gap:10px}.brand svg{width:35px;height:35px}.brand span{font-size:14px;font-weight:450;letter-spacing:0;color:var(--sub);padding-left:12px;margin-left:4px;border-left:1px solid var(--line)}
+.small{font-size:13px;gap:7px;color:var(--sub)}svg{width:17px;height:17px;flex:none;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linecap:round;stroke-linejoin:round}
+button,input,select,textarea{font:inherit;color:inherit}button,select{border-radius:10px;cursor:pointer;background:var(--card);border:1px solid var(--line);font-weight:550;line-height:1.4;padding:10px 14px}
+button:hover{filter:brightness(.96)}button:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid #7874eb;outline-offset:4px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,4.4vw,54px);font-weight:620;line-height:1.08;letter-spacing:-.059em;text-wrap:balance}h2{font-weight:650;font-size:24px;letter-spacing:-.045em}
+p{color:var(--sub)}.intro{padding:44px 0 28px}.intro p{margin-top:11px;font-size:16px}.work{display:grid;grid-template-columns:1.55fr 1fr;gap:30px;align-items:stretch}
+.stage{--surface:white;--tone:#302b26;--tint:#d48819;--mix:16%;position:relative;border-radius:24px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:412px;padding:32px;background:radial-gradient(ellipse at top left,#fff8e0,transparent 65%),linear-gradient(125deg,#f1d6bf,#e2d8ef 62%,#cecbe9)}
+.stage[data-mode=dark]{--surface:#232328;--tone:#f8f7fc;background:radial-gradient(ellipse at top left,#655559,transparent 65%),linear-gradient(125deg,#3d3936,#413954 62%,#2e2b40)}
+.window{display:grid;grid-template-columns:33% 1fr;width:100%;max-width:582px;aspect-ratio:1.52;min-height:330px;color:var(--tone);background:color-mix(in srgb,var(--tint) var(--mix),var(--surface));border-radius:16px;box-shadow:0 23px 48px -18px #1f164e4a,0 4px 12px #301e4414,0 0 0 1px #2f1c281c,inset 0 1px 0 #ffffff70;user-select:none;font-size:clamp(10px,1.05vw,13px)}
+.side{padding:14px 9px 12px;min-width:0;display:flex;flex-direction:column;gap:4px}.dots{gap:6px;padding:2px 7px 12px}.dots i{width:10px;height:10px;border-radius:50%;background:#f7645b}.dots i:nth-child(2){background:#f9bd40}.dots i:last-child{background:#5ac74a}
+.pins{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.pins span,.selected{border-radius:8px;background:color-mix(in srgb,var(--surface) 73%,transparent)}.pins span{display:grid;place-items:center;height:37px}.pins svg{stroke-width:2;width:19px;height:19px}
+.cap{font-size:.84em;opacity:.62;font-weight:600;margin:10px 8px 1px}.navitem{padding:6px 8px;gap:8px;font-weight:500}.navitem span,.top span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.navitem svg{width:15px;height:15px}.navitem.selected svg{color:var(--tint)}.switcher{display:flex;gap:6px;align-items:center;justify-content:center;margin-top:auto}.switcher b{width:5px;height:5px;opacity:.35;background:currentColor;border-radius:50%}.switcher b:first-child{width:7px;height:7px;opacity:1}
+.web{display:grid;grid-template-rows:40px 1fr;padding:0 7px 7px 0;min-width:0}.top{gap:8px;opacity:.78}.top svg{width:14px}.top span{margin:auto;font-size:.95em}.page{border-radius:11px;background:var(--surface);display:grid;align-content:center;padding:0 12%}.page small{font-weight:550;opacity:.6;letter-spacing:1.1px;font-size:.8em}.page strong{font:500 clamp(23px,3.2vw,42px)/1.1 Georgia,serif;letter-spacing:-1.8px;margin:9px 0 16px}.page em{height:5px;background:currentColor;border-radius:6px;opacity:.10;margin-bottom:9px}.page em:last-child{width:64%}
+.controls{display:flex;flex-direction:column;gap:19px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:25px}
+.seg{border-radius:9px;background:var(--shade);padding:3px;gap:2px}.seg button{font-size:13px;padding:5px 11px;background:none;border:none;color:var(--sub);border-radius:7px}
+.seg [aria-pressed=true]{color:var(--ink);background:var(--card);box-shadow:0 1px 4px #0001}
+.swatches{display:flex;justify-content:space-between;gap:6px;margin:14px 2px 4px}.swatches button{border:0;background:var(--dot);border-radius:50%;padding:0;width:min(9%,34px);aspect-ratio:1;box-shadow:inset 0 0 0 1px #0002}
+.swatches button[aria-pressed=true]{box-shadow:0 0 0 3px var(--card),0 0 0 5px var(--dot)}.label{font-weight:600;font-size:14px}.small b{font-weight:550}
+input[type=range]{width:100%;accent-color:var(--violet);margin:10px 0 0;cursor:pointer}.meter{font-variant-numeric:tabular-nums}
+.primary{background:var(--ink);color:var(--card);padding:13px 14px;border:0;text-align:center;display:flex;justify-content:center;align-items:center;gap:9px;width:100%}
+#fileButton{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;font-size:14px}
+.note{font-size:13px;color:var(--sub);margin-top:8px}.note strong{font-weight:550;color:var(--ink)}#copyArea{margin-top:auto}
+#matches{padding:20px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(208px,1fr));gap:12px}
+#matches button{display:grid;grid-template-columns:43px 1fr;text-align:left;align-items:center;gap:12px;min-width:0}
+#matches i{height:43px;border-radius:10px;box-shadow:inset 0 0 0 1px #0001}
+#matches strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;font-weight:570}#matches span{min-width:0;display:block}
+#matches small{color:var(--sub);font-weight:400}#matches button[aria-pressed=true]{border-color:var(--violet)}
+.link{border:0;background:transparent;text-decoration:underline;font-size:13px;padding:0;color:var(--sub)}#msg{color:#9f3b23}
+.guide{margin:36px 0;display:grid;grid-template-columns:1fr 1.6fr;gap:45px;border-top:1px solid var(--line);padding-top:30px}.guide p{margin-top:10px;max-width:400px}.setting{border-bottom:1px solid var(--line);padding:12px 0;align-items:baseline;line-height:1.4}.setting:first-child{padding-top:3px}.setting b{font-weight:550}.setting span{color:var(--sub);text-align:right}.guide p.copy{font-size:13px}
+kbd{font:inherit;border-radius:5px;padding:0 5px;box-shadow:inset 0 0 0 1px var(--line);background:var(--card)}
+details{margin-top:15px;color:var(--sub);font-size:14px}summary{cursor:pointer;font-weight:530}textarea{width:100%;height:14em;border:1px solid var(--line);border-radius:10px;margin-top:10px;padding:14px;color:var(--ink);background:var(--card);font-size:13px}
+footer{border-top:1px solid var(--line);padding:21px 0 34px;font-size:13px;color:var(--sub)}a{color:inherit}#file,[hidden]{display:none!important}
+@media(max-width:960px){.work{grid-template-columns:1.25fr 1fr;gap:18px}.stage{padding:18px}.window{min-height:319px}.controls{padding:18px}.navitem{padding:6px 3px;gap:5px}.pins span{height:30px}.page{padding:0 8%}.brand span{display:none}.guide{gap:24px}}
+@media(max-width:760px){header{height:68px}.intro{padding:30px 0 22px}.work,.guide{grid-template-columns:1fr}.window{font-size:12px;min-height:285px}.stage{min-height:310px}.guide{margin-top:25px}.settings{font-size:14px}.page strong{font-size:27px}.controls{gap:15px}.cap{margin:6px 4px 1px}.setting{gap:10px}.web{grid-template-rows:36px 1fr}.side{padding:10px 7px}.dots{gap:4px;padding:3px 2px 9px}.pins svg{width:15px}.navitem{font-size:11px}.brand{font-size:19px}.small{font-size:12px}}
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 5h7l2 2h8q1 0 1 2v9q0 2-2 2H5q-2 0-2-2zM3 10h18"/></symbol>
+<symbol id="inbox" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></symbol>
+<symbol id="note" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+</svg>
+<header><div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#5042b6" stroke="none"/><rect x="7" y="9" width="22" height="18" rx="4" stroke="white" stroke-width="2"/><rect x="10" y="12" width="5" height="12" rx="1.5" fill="#fbd799" stroke="none"/></svg>ArcLook <span>Dia for Mac</span></div><div class="small"><svg viewBox="0 0 24 24"><path d="M5 9V6l7-3 7 3v6q0 6-7 9-7-3-7-9Z M9 12l2 2 4-5"/></svg>Works offline</div></header>
+<main>
+<section class="intro"><h1>Bring your Arc colors to Dia.</h1>
+<p>Preview a tint or match your old spaces. Apply the settings in Dia or copy them to your agent.</p></section>
+<div class="work">
+<section class="stage" id="stage" data-mode="light" aria-label="Illustration of the selected Dia theme">
+<div class="window" aria-hidden="true">
+<div class="side">
+<div class="dots"><i></i><i></i><i></i></div>
+<div class="pins"><span><svg style="color:#d14d4a"><use href="#inbox"/></svg></span><span><svg viewBox="0 0 24 24" style="color:#2874bb"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4m-8 7h2m4 0h2"/></svg></span><span><svg viewBox="0 0 24 24" style="color:#538564"><path d="m9 17 0-11 11-3v11M9 9l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg></span></div>
+<div class="cap">Pinned</div>
+<div class="navitem"><svg><use href="#folder"/></svg><span>Projects</span></div>
+<div class="navitem"><svg><use href="#folder"/></svg><span>Read later</span></div>
+<div class="cap">Recents</div>
+<div class="navitem selected"><svg><use href="#note"/></svg><span>Field notes</span></div>
+<div class="navitem"><svg><use href="#plus"/></svg><span>New Tab</span></div>
+<div class="switcher"><b></b><b></b><b></b><b></b></div>
+</div>
+<div class="web"><div class="top"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg><svg viewBox="0 0 24 24" opacity=".5"><path d="m9 6 6 6-6 6"/></svg><span>example.org</span><svg><use href="#plus"/></svg></div>
+<div class="page"><small>NOTEBOOK &nbsp; / &nbsp; 01</small><strong>Field notes</strong><em></em><em></em><em></em></div></div>
+</div>
+</section>
+<section class="controls" aria-label="Theme preferences">
+<div class="row"><h2>Preview</h2><div class="seg"><button id="light" aria-pressed="true">Light</button><button id="dark" aria-pressed="false">Dark</button></div></div>
+<div><div class="row label">Theme color <span id="hue" class="small"></span></div><div class="swatches" id="swatches"></div></div>
+<div><label class="row label" for="strength">Intensity <output class="meter small" id="amount"></output></label><input id="strength" type="range" min="0" max="10" value="3"></div>
+<div><button id="fileButton"><svg viewBox="0 0 24 24"><path d="M5 14v4q0 2 2 2h10q2 0 2-2v-4M12 15V3m-5 5 5-5 5 5"/></svg>Match an Arc file</button>
+<input id="file" type="file" accept=".json,application/json">
+<div id="msg" role="alert" hidden></div>
+<p class="note">Choose <strong>StorableSidebar.json</strong> or an exported <strong>arc-themes.json</strong>. The file stays on this device.</p></div>
+<div id="copyArea"><button id="copy" class="primary"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="3"/><path d="M15 5q0-2-3-2H6Q3 3 3 6v6q0 3 2 3"/></svg><span id="copyLabel" aria-live="polite">Copy settings for my agent</span></button></div>
+</section>
+</div>
+<section id="report" hidden><div class="row" style="margin-top:24px"><h2>Your Arc spaces</h2><button class="link" id="clear">Clear file</button></div><p class="note">Select a match to preview it. Profile names stay out of the copied instructions.</p><div id="matches"></div></section>
+<section class="guide"><div><h2>Apply in Dia</h2><p>This is a preview. Use Dia’s own menus for the changes. Open Settings with <kbd>⌘ ,</kbd>.</p>
+<p>In Profiles, choose a profile and click its color twice to adjust the dial. Dia approximates gradients with one tint.</p>
+<details><summary>Where is my Arc file?</summary><p>In Finder, press ⇧⌘G and paste <code style="overflow-wrap:anywhere">~/Library/Application Support/Arc/</code>. Choose StorableSidebar.json in the file picker.</p></details>
+<details id="instructions"><summary>Read the agent instructions</summary><textarea aria-label="Instructions to copy" id="prompt" readonly></textarea></details>
+</div><div class="settings">
+<div class="setting"><b>View → Appearance</b><span id="appearance"></span></div>
+<div class="setting"><b>View → Show Tabs in Sidebar</b><span>On</span></div>
+<div class="setting"><b>View → Auto-Hide Tabs</b><span>Off</span></div>
+<div class="setting"><b>View → Show Bookmarks Bar</b><span>Never</span></div>
+<div class="setting"><b>Tabs → Add new tabs to the top</b><span>On</span></div>
+<div class="setting"><b>Tabs → Extend website color into tab bar</b><span>Off</span></div>
+<div class="setting"><b>Tabs → Add emoji to new tab groups</b><span>Off</span></div>
+<div class="setting"><b>Profiles → Theme Color</b><span id="recipe" aria-live="polite"></span></div>
+</div></section>
+</main>
+<footer><span>ArcLook · Unofficial preset for Dia</span><span>Preview only · No browser patch</span></footer>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const names=['Neutral','Green','Blue','Purple','Gold','Pink','Red','Orange'];
+const swatches=['#73747b','#008d61','#007ec0','#6960b6','#d28300','#d24e70','#dc3e53','#dc4d0b'];
+let choice=4, mode='Light', timer;
+const strength=byId('strength');
+function update(){
+  const name=names[choice], level=Number(strength.value);
+  const stage=byId('stage');
+  stage.dataset.mode=mode.toLowerCase();
+  stage.style.setProperty('--tint',swatches[choice]);
+  stage.style.setProperty('--mix',(choice===0?3:3+level*3.3)+'%');
+  byId('appearance').textContent=mode;
+  byId('hue').textContent=name;
+  strength.disabled=choice===0;
+  byId('amount').textContent=choice===0?'Default':level+' / 10';
+  byId('recipe').textContent=choice===0?'Neutral':name+' · '+level+' / 10';
+  Array.from(byId('swatches').children).forEach((button,i)=>button.setAttribute('aria-pressed',String(i===choice)));
+  for(const id of ['light','dark']) byId(id).setAttribute('aria-pressed',String(mode.toLowerCase()===id));
+  byId('prompt').value=[
+    'Use the official signed Dia for Mac. Change only these visible settings. If it is patched, stop and tell me.',
+    'In View, set Appearance to '+mode+', Show Tabs in Sidebar on, Auto-Hide Tabs off, and Show Bookmarks Bar to Never.',
+    'In Settings → Tabs, turn on Add new tabs to the top. Turn off Extend website color into tab bar and Add emoji to new tab groups.',
+    'In Profiles, set the active profile only to '+name+(choice===0?'':' (swatch '+(choice+1)+' from the left, intensity '+level+' out of 10)')+'.',
+    'Keep tabs, bookmarks, privacy, security and updates intact. No installs, permission changes or preference file edits. Verify the result, report previous values and flag unavailable settings.'
+  ].join('\n');
+  byId('copyLabel').textContent='Copy settings for my agent';
+}
+function unselect(){for(const b of byId('matches').children)b.setAttribute('aria-pressed','false')}
+names.forEach((name,i)=>{
+  const button=document.createElement('button');
+  button.title=name;
+  button.setAttribute('aria-label',name);
+  button.style.setProperty('--dot',swatches[i]);
+  button.onclick=()=>{unselect();choice=i;update()};
+  byId('swatches').append(button);
+});
+for(const m of ['Light','Dark'])byId(m.toLowerCase()).onclick=()=>{unselect();mode=m;update()};
+strength.oninput=()=>{unselect();update()};
+byId('copy').onclick=async()=>{
+  clearTimeout(timer);
+  try {
+    await navigator.clipboard.writeText(byId('prompt').value);
+    byId('copyLabel').textContent='Copied';
+    timer=setTimeout(()=>byId('copyLabel').textContent='Copy settings for my agent',2000);
+  }catch{
+    byId('instructions').open=true;
+    byId('prompt').focus();byId('prompt').select();
+    byId('copyLabel').textContent='Press ⌘C to copy the selection';
+  }
+};
+// Read only the global spaces' color data. Ignore the tab and history collections.
+function readThemes(raw){
+  if(!raw || typeof raw!=='object' || Array.isArray(raw))throw Error();
+  if(!raw.sidebar){
+    const rows=Object.entries(raw);
+    if(!rows.length || !rows.some(([,v])=>Array.isArray(v?.colors)))throw Error();
+    return rows.map(([title,t])=>({title,colors:t?.colors,accent:t?.accent,dark:t?.dark}));
+  }
+  const c=raw.sidebar.containers;
+  const temp=['private','incognito','littleBrowser'];
+  let groups;
+  if(Array.isArray(c)){
+    const marked=c.some(g=>g && Object.hasOwn(g,'global'));
+    groups=c.filter((g,i)=>g?.spaces && (marked?Object.hasOwn(c[i-1]||{},'global'):
+      !temp.some(k=>Object.hasOwn(c[i-1]||{},k)||Object.hasOwn(g,k))));
+  }else{
+    groups=Object.hasOwn(c,'global')?[c.global]:Object.entries(c).filter(([k])=>!temp.includes(k)).map(([,v])=>v);
+  }
+  const rgb=v=>[v?.red,v?.green,v?.blue];
+  return groups.flatMap(g=>Object.values(g?.spaces??{}).filter(v=>typeof v?.id==='string').map(v=>{
+    const t=v.customInfo?.windowTheme,b=t?.background?.single?._0;
+    const mode=b?.contentOverBackgroundAppearance;
+    const stops=b?.style?.color?._0?.blendedGradient?._0?.baseColors;
+    return {title:v.title,dark:mode==='dark',colors:Array.isArray(stops)?stops.map(rgb):[],
+      accent:rgb(t?.semanticColorPalette?.appearanceBased?.[mode]?.maxContrastColor)};
+  }));
+}
+const valid=c=>Array.isArray(c)&&c.length===3&&c.every(n=>Number.isFinite(n)&&n>=0&&n<=1);
+const chroma=c=>Math.max(...c)-Math.min(...c);
+function hue([r,g,b]){
+  const y=Math.sqrt(3)*(g-b),x=2*r-g-b;
+  return (Math.atan2(y,x)*180/Math.PI+360)%360;
+}
+function match(t){
+  const c=t.colors;
+  if(!Array.isArray(c)||!c.length||c.length>3||!c.every(valid))return null;
+  const strongest=c.reduce((a,b)=>chroma(a)>chroma(b)?a:b);
+  const ref=valid(t.accent)&&chroma(t.accent)>.035?t.accent:strongest;
+  const target=hue(ref);
+  let best=0,dist=361;
+  if(chroma(ref)>.018)for(let i=1;i<swatches.length;i++){
+    const h=hue(swatches[i].slice(1).match(/../g).map(x=>parseInt(x,16)/255));
+    const d=Math.abs(h-target),delta=Math.min(d,360-d);
+    if(delta<dist){dist=delta;best=i}
+  }
+  const average=c.reduce((n,a)=>n+chroma(a),0)/c.length;
+  const level=Math.min(10,Math.max(1,Math.round(1+average*36)));
+  return {choice:best,level,mode:t.dark===true?'Dark':'Light'};
+}
+function resetFile(){
+  byId('matches').textContent='';byId('report').hidden=true;byId('file').value='';
+  byId('msg').hidden=true;choice=4;mode='Light';strength.value=3;update();
+}
+let sequence=0;
+async function loadFile(file){
+  const current=++sequence;
+  resetFile();
+  try{
+    if(!file || file.size>64*1024*1024)throw Error();
+    const data=await file.text();
+    if(sequence!==current)return;
+    const items=readThemes(JSON.parse(data));
+    if(!items.length || items.length>500)throw Error();
+    const root=byId('matches');
+    items.forEach((t,i)=>{
+      const m=match(t);
+      const b=document.createElement('button'), chip=document.createElement('i'),desc=document.createElement('span');
+      const title=document.createElement('strong'),value=document.createElement('small');
+      title.textContent=typeof t.title==='string'&&t.title.trim()?t.title.slice(0,90):'Space '+(i+1);
+      desc.append(title,value);b.append(chip,desc);
+      if(m){
+        const stops=t.colors.map(c=>'rgb('+c.map(x=>Math.round(x*255)).join(',')+')');
+        chip.style.background=stops.length===1?stops[0]:'linear-gradient(135deg,'+stops.join(',')+')';
+        value.textContent=names[m.choice]+(m.choice?' · '+m.level+'/10':'')+' · '+m.mode;
+        b.onclick=()=>{
+          unselect();b.setAttribute('aria-pressed','true');
+          choice=m.choice;strength.value=m.level;mode=m.mode;update();
+        };
+      }else{
+        b.disabled=true;chip.style.background='var(--shade)';value.textContent='No saved color';
+      }
+      root.append(b);
+    });
+    byId('report').hidden=false;
+    root.querySelector('button:enabled')?.click();
+    byId('report').scrollIntoView?.({block:'nearest'});
+  }catch{
+    if(sequence!==current)return;
+    resetFile();
+    byId('msg').textContent='Choose a supported Arc sidebar or theme JSON file under 64 MB.';
+    byId('msg').hidden=false;
+  }
+}
+byId('fileButton').onclick=()=>byId('file').click();
+byId('file').onchange=e=>{const file=e.target.files[0];if(file)loadFile(file)};
+byId('clear').onclick=()=>{sequence++;resetFile()};
+update();
+</script>
+</body>
+</html>

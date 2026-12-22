@@ -1,24 +1,19 @@
 # ArcLook
 
-Arc’s sidebar, space colors, and tab search in [Dia](https://www.diabrowser.com/download) for Mac. Requires Apple silicon and macOS 14+.
+Get closer to Arc’s sidebar and colors in [Dia for Mac](https://www.diabrowser.com/download). The official app keeps its signature, security features, and built-in updater.
 
-## Install
-
-Copy this into your coding agent on your Mac.
+**Copy this into your agent on your Mac**
 
 ```text
-Open ArcLook Setup for me from https://github.com/bggprogramming/ArcDia
-Read GUIDE.md, check my Mac, and run bash Start.command.
-Tell me what to click next. I’ll choose whether to install the sidebar.
+Apply the ArcLook preset from https://github.com/bggprogramming/ArcDia
+Follow GUIDE.md using only the official Dia app’s menus and Settings.
+Keep my existing profiles, tabs, security settings and automatic updates.
 ```
 
-Or [download the ZIP](https://github.com/bggprogramming/ArcDia/archive/refs/heads/main.zip), unzip it, and double-click **Start.command**.
+**Doing it yourself?** [Download the ZIP](https://github.com/bggprogramming/ArcDia/archive/refs/heads/main.zip), unzip it and open **ArcLook.html**. Pick a color or match your old Arc spaces offline.
 
-**Opening Setup leaves Dia unchanged.** Pick one option there.
+Dia keeps its own address bar, search and window controls. This preset needs no extension or browser patch.
 
-- **Review sidebar setup** adds ArcLook after you approve. DiaTweaks removes Dia’s hardened runtime and replaces its updater, so security fixes can arrive late. [Review the risks](GUIDE.md#start-here).
-- **Import tabs without modifying Dia** keeps Dia’s built-in protections.
-
-[Shortcuts](GUIDE.md#keyboard-guide) · [Undo](GUIDE.md#roll-back) · [Full guide](GUIDE.md) · [MIT license](LICENSE)
+[Switch from the old version](GUIDE.md#switch-from-the-old-version) · [Undo](GUIDE.md#undo) · [MIT](LICENSE)
 
 Unofficial project by Graham Goodhart.
