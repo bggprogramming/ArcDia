@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Arc Recovery · Offline bookmarks</title>
+<style>
+:root{color-scheme:light;--ink:#19191b;--dim:#62626b;--line:#e6e5e8;--paper:#fff;--soft:#f7f7f8;--on:#fff;--focus:#5344d8}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}button,input{font:inherit;color:inherit}button{border:1px solid var(--line);background:var(--paper);border-radius:10px;cursor:pointer;padding:10px 16px;font-weight:550}button:hover{background:var(--soft)}button:disabled{opacity:.45;cursor:default}button.primary{color:var(--on);background:var(--ink);border-color:var(--ink)}button.primary:hover{opacity:.83}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--focus);outline-offset:3px}button:active{transform:translateY(1px)}
+header,footer,.line,.actions,.wordmark,.status{display:flex;align-items:center;gap:12px}header,footer,.line{justify-content:space-between}header,footer,main{width:min(1120px,90vw);margin:auto}header{height:88px;border-bottom:1px solid var(--line)}.wordmark{font-weight:650;font-size:19px;letter-spacing:-.6px}.logo{width:31px;height:31px}.status,footer{font-size:13px;color:var(--dim)}.status{gap:7px}.dot{width:7px;height:7px;background:#229769;border-radius:50%}main{min-height:calc(100vh - 176px);padding:52px 0}footer{border-top:1px solid var(--line);min-height:88px;flex-wrap:wrap;padding:20px 0}
+h1,h2,p{margin:0}h1{font-size:clamp(42px,5.1vw,72px);font-weight:600;line-height:1.015;letter-spacing:-.06em;text-wrap:balance}h2{font-size:23px;line-height:1.2;letter-spacing:-.045em}p{color:var(--dim)}.intro{display:grid;grid-template-columns:1fr 1fr;gap:7%;align-items:center;min-height:460px;padding:44px 0 64px}.lead{margin-top:24px;font-size:18px;line-height:1.55;max-width:440px}.drop{border:1px dashed #b7b5c4;border-radius:26px;background:var(--soft);padding:45px 24px;text-align:center;transition:background .18s,border-color .18s}.drop.over{border-color:#7361e6;background:#eeebff}.drop p{font-size:14px;margin:10px 0 21px}.drop .primary{min-width:160px}.art{margin:10px auto 40px;width:176px;height:122px;position:relative;isolation:isolate}.art i{position:absolute;inset:0 19px;border-radius:14px;border:1px solid #ffffffa0;box-shadow:0 10px 24px #11102c16,inset 0 0 0 .5px #18023414}.art i:first-child{transform:translate(-24px,3px) rotate(-15deg);background:linear-gradient(135deg,#f5c694,#f4a1b1)}.art i:nth-child(2){transform:translate(24px,3px) rotate(15deg);background:linear-gradient(120deg,#cdf4ed,#8dc2ea)}.art i:last-child{background:linear-gradient(145deg,#c7befd,#f8ddea);transform:translateY(-8px);overflow:hidden}.art i:last-child:after{content:"";position:absolute;inset:9px 8px 8px 48px;background:#fff;border-radius:7px;box-shadow:0 1px 6px #18102016}.art b{position:absolute;left:9px;top:16px;width:26px;height:5px;border-radius:4px;background:#fff;box-shadow:0 17px #ffffffad,0 28px #ffffffad,0 39px #ffffffad,0 59px #ffffffad}
+.guide{border-top:1px solid var(--line);padding:25px 0;display:grid;grid-template-columns:1fr 2fr;gap:24px}.guide strong{font-size:16px;letter-spacing:-.02em}.guide p{margin-bottom:9px;overflow-wrap:anywhere}code,kbd,.mono{font:12px/1.6 ui-monospace,Menlo,monospace}code,kbd{background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:3px 6px;overflow-wrap:anywhere}.path{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.link{border:0;padding:5px 7px;text-decoration:underline;text-underline-offset:3px;font-size:13px;background:none}.warn{font-size:14px;background:#fff3d5;color:#594115;padding:12px 16px;margin:14px 0;border-radius:10px}
+#preview h1{font-size:clamp(32px,4vw,46px)}#summary{margin:9px 0 0}#preview>.line{flex-wrap:wrap;gap:18px}.actions{flex-wrap:wrap;gap:8px}.workspace{display:grid;grid-template-columns:240px minmax(0,1fr);margin:32px 0 18px;border:1px solid var(--line);border-radius:18px;overflow:hidden;min-height:410px}.rail{background:var(--soft);border-right:1px solid var(--line);padding:19px 12px}.rail .mono{margin:2px 10px 12px;letter-spacing:1.5px;color:var(--dim)}.space{display:flex;align-items:center;gap:9px;border-radius:9px;padding:0 10px}.space.active{background:var(--paper);box-shadow:0 1px 4px #18104412}.space button{background:transparent;border:0;display:flex;align-items:center;gap:9px;flex:1;min-width:0;padding:10px 0;text-align:left;font-weight:500}.space button:hover{opacity:.7}.space span:not(.mark),.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.space small{margin-left:auto;color:var(--dim);font-variant-numeric:tabular-nums}.mark{display:grid;place-items:center;flex:0 0 23px;height:23px;border-radius:7px;background:var(--tint,#dedaf7);font-size:14px;color:#34303a}input[type=checkbox]{accent-color:var(--ink);cursor:pointer;width:16px;height:16px;margin:0}.list{padding:25px;min-width:0}.list>.line{gap:16px;flex-wrap:wrap}input[type=search]{border:1px solid var(--line);border-radius:9px;background:var(--soft);padding:8px 12px;max-width:100%;width:215px;font-size:14px}#rows{max-height:55vh;overflow:auto;margin-top:16px}.row{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding:12px 2px;font-size:14px}.row div{min-width:0;flex:1}.row span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row small{color:var(--dim);font-size:12px;display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.folder{font-weight:550;color:var(--dim);font-size:13px;margin:16px 0 5px;overflow-wrap:anywhere}.subtle{font-size:13px;max-width:790px}.empty{padding:45px 0;text-align:center}#note{font-size:14px;color:var(--dim);min-height:21px;margin:10px 0}#name{max-width:100%;overflow-wrap:anywhere}.rail .link{margin:10px 3px}#bulk{font-size:13px;color:var(--dim);margin-top:12px;gap:2px}#bulk .link{padding:6px 4px}.row input{flex-shrink:0}.row.excluded div{color:var(--dim);text-decoration:line-through}.space input{flex-shrink:0}
+@media(max-width:760px){header{height:70px}main{padding:28px 0}.intro,.guide,.workspace{grid-template-columns:1fr;gap:24px}.intro{padding:8px 0 32px}.drop{padding:25px 12px}.art{transform:scale(.8);margin:0 auto 15px}.lead{font-size:16px;margin-top:15px}.rail{border:0;border-bottom:1px solid var(--line)}.workspace{gap:0}.list{padding:18px}input[type=search]{width:100%}.status{font-size:12px}.actions{font-size:13px}}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#19191d;--ink:#f5f4fa;--dim:#b1afb9;--line:#36363d;--soft:#222227;--on:#151518;--focus:#ad9fff}.drop.over{background:#2d2845}.drop{border-color:#575562}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;transform:none!important}.art i{box-shadow:none}}
+</style>
+</head>
+<body>
+<header>
+<div class="wordmark"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="currentColor"/><path d="M7 22L14 9h4l7 13h-4l-5-9-5 9Z" fill="var(--paper)"/><circle cx="16" cy="22" r="2" fill="var(--paper)"/></svg>Arc Recovery</div>
+<div class="status"><span class="dot"></span>Local processing only</div>
+</header>
+<main>
+<div id="error" role="alert" class="warn" hidden></div>
+<section id="start">
+<div class="intro">
+<div><h1>Bring your<br>tabs with you.</h1><p class="lead">Choose spaces from your Arc sidebar or recover archived tabs by month. Save the links you want as bookmarks for Dia or another browser.</p></div>
+<div id="drop" class="drop">
+<div class="art" aria-hidden="true"><i></i><i></i><i><b></b></i></div>
+<h2>Drop an Arc file here</h2>
+<p>Choose your sidebar or archived tabs.</p>
+<button class="primary" id="choose">Choose file</button>
+<button class="link" id="demo">Try a sample</button><input type="file" id="file" accept="application/json,.json" hidden>
+</div>
+</div>
+<div class="guide"><strong>Where are my files?</strong>
+<div><p>In Finder, press <kbd>⇧ ⌘ G</kbd> and paste this folder path. Drag <b>StorableSidebar.json</b> or <b>StorableArchiveItems.json</b> here. Open one file at a time.</p>
+<div class="path"><code id="path">~/Library/Application Support/Arc/</code><button id="copy" class="link">Copy path</button></div></div></div>
+<div class="guide"><strong>What gets saved?</strong>
+<p>Favorites, pins, open tabs and nested folders. Split views become folders. Passwords, cookies and browsing history stay in Arc. For the full migration, start with Dia’s built-in Arc import.</p></div>
+</section>
+<section id="preview" hidden>
+<div class="line"><div><h1 id="heading">Your sidebar</h1><p id="summary"></p></div>
+<div class="actions"><button id="reset">Start over</button><button id="themes">Save themes</button><button class="primary" id="save">Save bookmarks</button></div></div>
+<p class="warn" id="sample" hidden>You’re previewing an example. Choose Start over to open your own sidebar.</p>
+<div id="notice" class="warn" hidden></div>
+<div class="workspace">
+<div class="rail"><div class="mono">INCLUDE IN EXPORT</div><div id="spaces"></div><button id="all" class="link">Select all</button><button id="none" class="link">Clear all</button></div>
+<div class="list"><div class="line"><h2 id="name"></h2><input id="search" type="search" spellcheck="false" autocomplete="off" aria-label="Filter this space" placeholder="Filter this space"></div><div class="line" id="bulk"><span id="matched" role="status"></span><div><button class="link" id="include">Include matches</button><button class="link" id="exclude">Exclude matches</button></div></div><div id="rows"></div></div>
+</div>
+<p class="subtle">Select groups or individual tabs. Filtering only changes the preview. Include or exclude matches to update the selection in this group. Import the bookmarks HTML once to avoid duplicates. Treat exports as private because titles and URLs can reveal personal information.</p>
+</section>
+<p id="note" role="status"></p>
+</main>
+<footer><span>Arc Recovery &nbsp; / &nbsp; macOS</span><span>No uploads. No account. Works offline.</span></footer>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function hasPrivateParameter(url) {
+  const params = url.split(/[?&#;]/).slice(1);
+  return params.some(s=>{
+    let key=s.split('=',1)[0];
+    try { key=decodeURIComponent(key); } catch { return true; }
+    return /^(?:code|state|token|auth|access_token|refresh_token|id_token|session|sessionid|ticket|signature|x-amz-signature|key|api_key|password|passcode|auth_token|secret|client_secret|authorization|sig|jwt|oauth_token|api-key|apikey|samlresponse|x-goog-signature|reset_token|magic_link)$/i.test(key);
+  });
+}
+function safe(url) {
+  if (typeof url !== 'string' || url.trim()!==url || /[\x00-\x1f\\]/.test(url) || !/^https?:\/\/[^/]/i.test(url)) return false;
+  try {
+    const u = new URL(url);
+    if (/[%@]/.test(url.split('/')[2].split(/[?#]/)[0])) return false;
+    return !u.username && !u.password && !!u.hostname && !hasPrivateParameter(url);
+  } catch { return false; }
+}
+function colors(custom) {
+  const t = {}, icon = custom?.iconType;
+  const symbol = icon?.emoji_v2 || new Map([['planet','🪐'],['house','🏠'],['school','🏫'],['briefcase','💼'],['star','⭐']]).get(icon?.icon);
+  if (typeof symbol === 'string' && symbol.length <= 24) t.icon = symbol;
+  const rgb = c => ['red','green','blue'].map(k => {
+    if (!Number.isFinite(c[k])) throw Error();
+    return +Math.min(1,Math.max(c[k],0)).toFixed(7);
+  });
+  try {
+    const w = custom.windowTheme, bg = w.background.single._0, mode = bg.contentOverBackgroundAppearance;
+    const stops = bg.style.color._0.blendedGradient._0.baseColors.map(rgb);
+    const p = w.semanticColorPalette.appearanceBased[mode];
+    if (['light','dark'].includes(mode) && stops.length && stops.length <= 3)
+      Object.assign(t,{colors:stops,dark:mode==='dark',title:rgb(p.title),subtitle:rgb(p.subtitle),
+                        accent:rgb(p.maxContrastColor),fill:rgb(p.background),selection:rgb(p.focus)});
+  } catch { /* Default colors for formats we do not recognize. */ }
+  return t;
+}
+function label(value) {
+  return String(value).replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g,' ');
+}
+function parseArchive(raw) {
+  const groups=new Map();
+  let skipped=0, count=0;
+  for (const row of Object.values(raw.items)) {
+    const item=row?.sidebarItem;
+    if (!item) continue;
+    const tab=item.data?.tab, url=tab?.savedURL;
+    if (!safe(url)) { skipped++; continue; }
+    const stamp=row.archivedAt;
+    const date=new Date(Date.UTC(2001,0,1)+Math.floor(stamp*1000));
+    const valid=Number.isFinite(stamp)&&date.getUTCFullYear()>=1&&date.getUTCFullYear()<=9999;
+    const name=valid?date.toISOString().slice(0,7):'Undated';
+    if (!groups.has(name)) groups.set(name,[]);
+    groups.get(name).push({title:label(item.title||tab.savedTitle||url),url,host:new URL(url).hostname,path:[]});
+    count++;
+  }
+  if (!count) throw Error('No usable archive links');
+  const spaces=[...groups.keys()].sort().reverse().map(name=>({
+    name,theme:{icon:'◷'},kind:'month',tabs:groups.get(name),tree:groups.get(name),checked:true
+  }));
+  return {spaces,count,skipped,named:spaces.length,archive:true};
+}
+function parse(raw) {
+  if (!raw.sidebar && raw.items) return parseArchive(raw);
+  // Only global spaces belong to the main sidebar. Older exports may
+  // contain unmarked groups. Never include a temporary window's payload.
+  const containers = raw.sidebar.containers;
+  const temporary = ['littleBrowser','private','incognito'];
+  let payloads;
+  if (Array.isArray(containers)) {
+    const marked = containers.some(x => x && Object.hasOwn(x,'global'));
+    payloads = containers.filter((c,i) => {
+      const marker = containers[i-1] || {};
+      return marked ? Object.hasOwn(marker,'global') : !temporary.some(k=>Object.hasOwn(marker,k));
+    });
+  } else {
+    payloads = Object.hasOwn(containers,'global') ? [containers.global] :
+      Object.entries(containers).filter(([k])=>!temporary.includes(k)).map(([,v])=>v);
+  }
+  const groups = payloads.filter(c => c?.spaces && c?.items);
+  const spaces = [];
+  let skipped=0, count=0, named=0;
+  for (const g of groups) {
+    const items = new Map(Object.values(g.items).filter(v => typeof v?.id === 'string').map(v=>[v.id,v]));
+    const seen = new Set();
+    function space(name, theme, kind) {
+      const s = {name,theme,kind,tabs:[],tree:[],checked:true};
+      spaces.push(s);
+      return s;
+    }
+    function visit(id,s,list,path,depth=0) {
+      if (!items.has(id) || seen.has(id) || depth>100) { skipped++; return; }
+      seen.add(id);
+      const i=items.get(id), d=i.data||{}, t=d.tab;
+      if (t) {
+        if (!safe(t.savedURL)) { skipped++; return; }
+        const tab={title:label(i.title||t.savedTitle||t.savedURL),url:t.savedURL,host:new URL(t.savedURL).hostname,path};
+        s.tabs.push(tab); list.push(tab); count++; return;
+      }
+      if (d.list || d.splitView) {
+        const folder={title:String(i.title||(d.splitView?'Split View':'Folder')),children:[]};
+        list.push(folder); list=folder.children; path=path.concat(folder.title);
+      }
+      for (const child of i.childrenIds||[]) visit(child,s,list,path,depth+1);
+    }
+    for (const id of g.topAppsContainerIDs||[]) if (typeof id==='string') {
+      const s=space('Favorites',{icon:'★'},'favorites'); visit(id,s,s.tree,[]);
+    }
+    for (const value of Object.values(g.spaces)) if (typeof value?.id === 'string') {
+      named++;
+      const s=space(String(value.title||('Space '+named)),colors(value.customInfo),'space');
+      let ids=Object.keys(value.newContainerIDs||{}).length?value.newContainerIDs:(value.containerIDs||[]);
+      if (!Array.isArray(ids)) ids=Object.entries(ids).flatMap(([key,id])=>[{[key]:{}},id]);
+      ids.forEach((id,j)=>{
+        if (typeof id!=='string') return;
+        const title=ids[j-1]?.pinned?'Pinned':'Open tabs', section={title,children:[]};
+        visit(id,s,section.children,[title]); s.tree.push(section);
+      });
+    }
+    const lost=[...items.keys()].filter(k=>!seen.has(k)&&items.get(k).data?.tab);
+    if(lost.length) {
+      const s=space('Unfiled',{},'unfiled');
+      for(const id of lost) visit(id,s,s.tree,[]);
+      if(!s.tabs.length) spaces.pop();
+    }
+  }
+  if (!named) throw Error('No spaces found');
+  return {spaces,count,skipped,named};
+}
+function bookmarks(spaces) {
+  const esc = str => label(str).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#x27;'}[c]));
+  const folder=(name,nodes)=>'<DT><H3>'+esc(name)+'</H3>\n<DL><p>\n'+nodes.map(n=>n.children?folder(n.title,n.children):
+    '<DT><A HREF="'+esc(n.url)+'">'+esc(n.title)+'</A>\n').join('')+'</DL><p>\n';
+  const title=spaces[0]?.kind==='month'?'Arc archive':'Arc sidebar';
+  return '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>'+title+'</TITLE>\n<H1>'+title+'</H1>\n<DL><p>\n'+spaces.map(s=>folder(s.name,s.tree)).join('')+'</DL><p>\n';
+}
+let model=null,current=0,readNumber=0;
+function selection() {return model.spaces.filter(s=>s.checked)}
+function selectedTree(nodes) {
+  const result=[];
+  for (const node of nodes) {
+    if (node.children) {
+      const children=selectedTree(node.children);
+      if (children.length || !node.children.length) result.push({title:node.title,children});
+    } else if (!node.excluded) result.push(node);
+  }
+  return result;
+}
+function selectGroup(group,yes) {
+  group.checked=yes;
+  for(const tab of group.tabs) tab.excluded=!yes;
+}
+function change(group,tabs,yes) {
+  for(const tab of tabs) tab.excluded=!yes;
+  group.checked=group.tabs.some(tab=>!tab.excluded);
+  refresh();
+}
+function refresh() {
+  const included=selection();
+  let n=0;
+  const groups=$('spaces').querySelectorAll('.space');
+  model.spaces.forEach((s,i)=>{
+    const count=s.tabs.reduce((n,t)=>n+Number(!t.excluded),0);
+    const box=groups[i].querySelector('input');
+    box.indeterminate=count>0 && count<s.tabs.length;
+    box.checked=s.checked&&!box.indeterminate;
+    groups[i].querySelector('small').textContent=box.indeterminate?count+'/'+s.tabs.length:String(s.tabs.length);
+    n+=count;
+  });
+  $('save').disabled=!n;
+  $('save').textContent='Save '+n+' bookmark'+(n===1?'':'s');
+  const names=included.filter(s=>s.kind==='space').map(s=>s.name);
+  const conflict=new Set(names).size!==names.length;
+  $('themes').disabled=!names.length||conflict;
+  $('note').textContent=conflict?'Select only one space per name to save themes.':'';
+}
+function renderSpaces() {
+  $('spaces').textContent='';
+  model.spaces.forEach((s,i)=>{
+    const row=el('div',undefined,'space'+(current===i?' active':''));
+    const box=el('input'); box.type='checkbox'; box.checked=s.checked;
+    box.setAttribute('aria-label','Include '+s.name);
+    box.onchange=()=>{selectGroup(s,box.checked);refresh();if(i===current)renderRows()};
+    const b=el('button'), icon=el('span',s.theme.icon||'•','mark');
+    if (s.theme.colors) icon.style.setProperty('--tint','rgb('+s.theme.colors[0].map(x=>Math.round(255*x)).join(',')+')');
+    b.setAttribute('aria-pressed',String(current===i));
+    b.append(icon,el('span',s.name),el('small',String(s.tabs.length)));
+    b.onclick=()=>{current=i;$('search').value='';renderSpaces();renderRows();$('spaces').querySelectorAll('button')[i].focus()};
+    row.append(box,b);$('spaces').append(row);
+  });
+  refresh();
+}
+function renderRows() {
+  const s=model.spaces[current], q=$('search').value.trim().toLowerCase();
+  $('name').textContent=s.name;
+  const rows=$('rows');rows.textContent='';rows.scrollTop=0;
+  const matches=s.tabs.filter(t=>[t.title,t.url,...t.path].some(v=>v.toLowerCase().includes(q)));
+  $('matched').textContent=matches.length+' of '+s.tabs.length+' links';
+  for (const action of ['include','exclude']) {
+    const button=$(action);
+    button.disabled=!matches.length;
+    button.textContent=(action==='include'?'Include ':'Exclude ')+(q?'matches':'group');
+    button.onclick=()=>{change(s,matches,action==='include');renderRows()};
+  }
+  if (!matches.length) rows.append(el('p',q?'No matches here.':'This space has no saved links.','empty'));
+  let last=null, offset=0;
+  function next() {
+    const end=Math.min(offset+100,matches.length);
+    for (;offset<end;offset++) {
+      const t=matches[offset], path=t.path.join('   /   ');
+      if (path && path!==last) rows.append(el('div',path,'folder'));
+      last=path;
+      const row=el('div',undefined,'row'), labels=el('div');
+      labels.append(el('span',t.title),el('small',t.host));
+      const box=el('input');
+      box.type='checkbox';box.checked=!t.excluded;
+      box.setAttribute('aria-label','Include '+t.title+' from '+t.host);
+      row.classList.toggle('excluded',!!t.excluded);
+      box.onchange=()=>{change(s,[t],box.checked);row.classList.toggle('excluded',!box.checked)};
+      row.append(box,labels); rows.append(row);
+    }
+    if(offset<matches.length){
+      const more=el('button','Show more','link');
+      more.onclick=()=>{more.remove();next()};rows.append(more);
+    }
+  }
+  next();
+}
+async function read(file, sample=false) {
+  if(!file)return;
+  const id=++readNumber;
+  $('error').hidden=true;
+  try {
+    if(file.size>64*1024*1024) throw Error();
+    const raw=await file.text();
+    if (id!==readNumber) return;
+    model=parse(JSON.parse(raw));current=0;
+    $('sample').hidden=!sample;
+    $('heading').textContent=model.archive?'Archived tabs':'Your sidebar';
+    $('themes').hidden=!!model.archive;
+    $('search').placeholder=model.archive?'Filter this month':'Filter this space';
+    $('search').setAttribute('aria-label',$('search').placeholder);
+    $('summary').textContent=model.named+(model.archive?' month':' space')+(model.named===1?'':'s')+' · '+model.count+' links';
+    $('notice').hidden=!model.skipped;
+    $('notice').textContent='Skipped '+model.skipped+' unsupported links or unresolved references. Your original file is unchanged.';
+    $('start').hidden=true;$('preview').hidden=false;renderSpaces();renderRows();
+    $('reset').focus();
+  } catch {
+    if (id!==readNumber) return;
+    $('error').textContent='Choose a valid Arc sidebar or archive with recoverable links, up to 64 MB.';
+    $('error').hidden=false;
+  }
+}
+function download(name,body,type) {
+  const url=URL.createObjectURL(new Blob([body],{type}));
+  const a=el('a');a.download=name;a.href=url;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  $('note').textContent='Requested '+name+'. Check your downloads.';
+}
+$('demo').onclick=()=>{
+  const items=[], spaces=[];
+  const group=(id,title,childrenIds)=>items.push({id,title,childrenIds,data:{list:{}}});
+  const link=(id,title,host)=>items.push({id,data:{tab:{savedTitle:title,savedURL:'https://'+host+'/'}}});
+  const add=(id,title,emoji,keys)=>{
+    const root=id+'-root';
+    items.push({id:root,childrenIds:keys,data:{itemContainer:{}}});
+    spaces.push({id,title,customInfo:{iconType:{emoji_v2:emoji}},newContainerIDs:[{pinned:{}},root]});
+  };
+  link('a','Design systems','design.example');link('b','Type specimens','type.example');
+  link('c','Team notebook','notes.example');link('d','Issue tracker','issues.example');
+  link('e','Product review','review.example');link('f','Release notes','release.example');
+  group('design','Design',['a','b']); group('launch','Launch',['d','e','f']);
+  add('work','Studio','✳',['c','design','launch']);
+  link('g','A guide to coastlines','coast.example');link('h','Weekend trains','rail.example');
+  add('home','Personal','☀',['g','h']);
+  link('i','Orbital mechanics','orbit.example');link('j','Field notes','field.example');
+  add('school','Research','◉',['i','j']);
+  read({text:async()=>JSON.stringify({sidebar:{containers:[{spaces,items}]}})},true);
+};
+$('choose').onclick=()=>$('file').click();
+$('file').onchange=e=>{read(e.target.files[0]);e.target.value=''};
+for (const event of ['dragover','drop']) document.addEventListener(event,e=>e.preventDefault());
+$('drop').ondragover=()=>{ $('drop').classList.add('over') };
+$('drop').ondragleave=()=>$('drop').classList.remove('over');
+$('drop').ondrop=e=>{$('drop').classList.remove('over');read(e.dataTransfer.files[0])};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('path').textContent);$('note').textContent='Folder path copied.'}
+  catch{$('note').textContent='Select the folder path and press ⌘C.'}};
+$('search').oninput=renderRows;
+for(const id of ['all','none']) $(id).onclick=()=>{model.spaces.forEach(s=>selectGroup(s,id==='all'));renderSpaces();renderRows()};
+$('save').onclick=()=>download(model.archive?'Arc-Archive.html':'Arc-Bookmarks.html',bookmarks(selection().map(s=>({...s,tree:selectedTree(s.tree)}))),'text/html;charset=utf-8');
+$('themes').onclick=()=>download('arc-themes.json',JSON.stringify(Object.fromEntries(selection().filter(s=>s.kind==='space').map(s=>[s.name,s.theme])),null,2),'application/json');
+$('reset').onclick=()=>{
+  readNumber++;model=null;current=0;$('preview').hidden=true;$('start').hidden=false;$('error').hidden=true;
+  $('sample').hidden=true;
+  $('include').onclick=$('exclude').onclick=null;
+  $('matched').textContent='';
+  for(const key of ['rows','spaces','summary','name','note','notice']) $(key).textContent='';
+  $('search').value='';$('choose').focus();
+};
+</script>
+</body>
+</html>
