@@ -14,6 +14,7 @@ extern DPPatch ArcAddressBar, ArcSidebar, ArcColors, ArcPageCard, ArcBar, ArcUnd
 
 // The window's space switcher, its selected space's name, and that space's colors.
 NSView *ArcSwitcher(NSWindow *window);
+static inline BOOL ArcSidebarIn(NSWindow *window) { return ArcSidebar.on && ArcSwitcher(window); }
 NSString *ArcSpaceName(NSWindow *window);
 ArcTheme *ArcThemeFor(NSWindow *window);
 BOOL ArcPerformMenuItem(NSString *title);

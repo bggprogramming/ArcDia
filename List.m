@@ -75,7 +75,7 @@ static NSSet *ArcBlankIDs(NSWindow *window) {
 // the same tab keeps its ID, index and total number of rows.
 void ArcRefreshBlankRows(NSWindow *window, BOOL opened) {
     static char pending;
-    if (!ArcSidebar.on || !window || DPGet(window, &pending)) return;
+    if (!ArcSidebarIn(window) || DPGet(window, &pending)) return;
     if (opened) ArcTabsChanged();
     DPSet(window, &pending, @YES);
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -199,7 +199,7 @@ static NSCollectionViewLayoutAttributes *ArcMoved(ArcSpacing *spacing, NSCollect
 }
 
 static NSArray<NSCollectionViewLayoutAttributes *> *ArcLayout_inRect(NSCollectionViewLayout *self, SEL _cmd, NSRect rect) {
-    if (ArcRaw || !ArcSidebar.on) return DPCallOriginal(ArcLayout_inRect, self, rect);
+    if (ArcRaw || !ArcSidebarIn(self.collectionView.window)) return DPCallOriginal(ArcLayout_inRect, self, rect);
     ArcSpacing *spacing = ArcSpacingFor(self);
     ArcRaw = YES;
     NSArray<NSCollectionViewLayoutAttributes *> *items = DPCallOriginal(ArcLayout_inRect, self, NSInsetRect(rect, 0, -spacing.largest));
@@ -213,7 +213,7 @@ static NSArray<NSCollectionViewLayoutAttributes *> *ArcLayout_inRect(NSCollectio
 }
 
 static NSCollectionViewLayoutAttributes *ArcLayout_item(NSCollectionViewLayout *self, SEL _cmd, NSIndexPath *path) {
-    if (ArcRaw || !ArcSidebar.on) return DPCallOriginal(ArcLayout_item, self, path);
+    if (ArcRaw || !ArcSidebarIn(self.collectionView.window)) return DPCallOriginal(ArcLayout_item, self, path);
     ArcSpacing *spacing = ArcSpacingFor(self);
     ArcRaw = YES;
     NSCollectionViewLayoutAttributes *item = DPCallOriginal(ArcLayout_item, self, path);
@@ -227,7 +227,7 @@ static NSCollectionViewLayoutAttributes *ArcLayout_item(NSCollectionViewLayout *
 static char ArcBatchKey;
 
 static void ArcList_batch(NSCollectionView *self, SEL _cmd, void (^updates)(void), void (^done)(BOOL)) {
-    if (!ArcSidebar.on) return DPCallOriginal(ArcList_batch, self, updates, done);
+    if (!ArcSidebarIn(self.window)) return DPCallOriginal(ArcList_batch, self, updates, done);
     NSAnimationContext *context = NSAnimationContext.currentContext;
     NSTimeInterval duration = context.duration;
     NSAnimationContext *outer = DPGet(self, &ArcBatchKey);
@@ -257,7 +257,7 @@ static void ArcLayout_updates(NSCollectionViewLayout *self, SEL _cmd, NSArray *u
 }
 
 static NSCollectionViewLayoutAttributes *ArcLayout_appearing(NSCollectionViewLayout *self, SEL _cmd, NSIndexPath *path) {
-    if (ArcRaw || !ArcSidebar.on) return DPCallOriginal(ArcLayout_appearing, self, path);
+    if (ArcRaw || !ArcSidebarIn(self.collectionView.window)) return DPCallOriginal(ArcLayout_appearing, self, path);
     ArcSpacing *spacing = ArcSpacingFor(self);
     // The row directly under New Tab should be visible at its final size
     // immediately. Leave animations for folders and other sections alone.
@@ -272,7 +272,7 @@ static NSCollectionViewLayoutAttributes *ArcLayout_appearing(NSCollectionViewLay
 
 static NSSize ArcLayout_size(NSCollectionViewLayout *self, SEL _cmd) {
     NSSize size = DPCallOriginal(ArcLayout_size, self);
-    if (ArcRaw || !ArcSidebar.on) return size;
+    if (ArcRaw || !ArcSidebarIn(self.collectionView.window)) return size;
     ArcSpacing *spacing = ArcSpacingFor(self);
     CGFloat visible = NSHeight(self.collectionView.enclosingScrollView.contentView.bounds);
     // A list that fits is as tall as the view. Only make it scroll when its rows no longer fit.
@@ -358,7 +358,7 @@ void ArcNoteNewTabHeader(NSView *header) {
 @end
 
 static id<NSDraggingInfo> ArcDrag(NSView *list, id<NSDraggingInfo> info) {
-    if (!ArcSidebar.on || !info) return info;
+    if (!ArcSidebarIn(list.window) || !info) return info;
     NSCollectionView *rows = (NSCollectionView *)DPFindView(list, ^BOOL(NSView *v) { return DPIsKind(v, DPDiaTabListCollection); });
     if (![rows isKindOfClass:NSCollectionView.class] || !DPIsKind(rows.collectionViewLayout, DPDiaTabListLayout)) return info;
     NSPoint point = [rows convertPoint:info.draggingLocation fromView:nil];
@@ -378,7 +378,7 @@ static BOOL ArcDrag_perform(NSView *self, SEL _cmd, id<NSDraggingInfo> info) { r
 
 // Arc opens and closes a folder in 0.12 s. Dia keeps the running animation in the list: what is moving, then how long it takes.
 static void ArcList_collapse(NSView *self, SEL _cmd, id link) {
-    void **state = ArcSidebar.on ? DPIvar(self, "collapseAnimationState") : NULL;
+    void **state = ArcSidebarIn(self.window) ? DPIvar(self, "collapseAnimationState") : NULL;
     if (state && state[0]) {
         double *length = (double *)(state + 1);
         if (*length > 0.12 && *length <= 1) *length = 0.12;

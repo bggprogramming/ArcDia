@@ -156,15 +156,15 @@ static NSString *ArcShortURL(NSString *url) {
     for (NSInteger r = 0; r < (NSInteger)self.items.count; r++) {
         TweakItem *item = self.items[r];
         NSRect row = [self rowRect:r], tile = NSMakeRect(20, NSMidY(row) - 12, 24, 24);
-        BOOL on = r == self.selected, plain = item.kind == TweakItemScope || item.kind == TweakItemCalculation || item.kind == TweakItemCommand || item.kind == TweakItemPage || item.kind == TweakItemSearch;
+        BOOL on = r == self.selected, plain = !item.usesSiteIcon;
         if (on) ArcFillRound(row, 6, [accent colorWithAlphaComponent:0.9]);  // Arc shows the space's color at 90%.
         else if (r == self.hovered) ArcFillRound(row, 6, chip);
         NSImage *icon = plain ? nil : [self.bar.sources faviconFor:item.url];
-        if (on) ArcFillRound(tile, 4, paleAccent ? ArcWhite(0.2, 1) : NSColor.whiteColor);
+        if (on) ArcFillRound(tile, 4, !icon && paleAccent ? ArcWhite(0.2, 1) : NSColor.whiteColor);
         else if (plain && item.kind != TweakItemSearch) ArcFillRound(tile, 4, chip);
-        if (icon) [icon drawInRect:NSInsetRect(tile, 5, 5) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES
+        if (icon) [icon drawInRect:NSInsetRect(tile, 4, 4) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES
                              hints:@{NSImageHintInterpolation: @(NSImageInterpolationHigh)}];
-        else ArcDrawTinted(ArcSymbol(item.symbol ?: @"globe", 12, NSFontWeightMedium), tile, on ? accent : symbol);
+        else ArcDrawTinted(ArcSymbol(item.symbol ?: @"link", 12, NSFontWeightMedium), tile, on ? accent : symbol);
 
         CGFloat x = 52, right = width - 23;
         NSDictionary *detailStyle = @{NSFontAttributeName: font, NSForegroundColorAttributeName: on ? onAccent : grey, NSParagraphStyleAttributeName: truncate};
@@ -430,10 +430,12 @@ static NSString *ArcShortURL(NSString *url) {
     BOOL emptyFilter = !items.count && ArcLocalQuery(self.typed);
     [self layoutFor:emptyFilter ? 1 : rows];
     [self updateGlass];
+    __weak ArcCommandBar *weak = self;
     [self.sources loadIconsFor:items ready:^{
-        if (!self.panel.visible) return;
-        self.results.needsDisplay = YES;
-        [self updateGlass];
+        ArcCommandBar *bar = weak;
+        if (!bar.panel.visible) return;
+        bar.results.needsDisplay = YES;
+        [bar updateGlass];
     }];
 }
 
@@ -443,13 +445,9 @@ static NSString *ArcShortURL(NSString *url) {
     if (item) self.field.accessibilityHelp = [NSString stringWithFormat:@"%ld of %lu, %@, %@", (long)row + 1,
         (unsigned long)self.results.items.count, item.title ?: @"", item.detail ?: @""];
     else self.field.accessibilityHelp = ArcLocalQuery(self.typed) ? @"No local matches" : self.field.toolTip;
-    NSImage *icon = item && item.url && item.kind != TweakItemSearch && item.kind != TweakItemPage ? [self.sources faviconFor:item.url] : nil;
-    if (icon) {
-        icon = [icon copy];
-        icon.size = self.mini ? NSMakeSize(16, 16) : NSMakeSize(14, 14);
-    }
+    NSImage *icon = item.usesSiteIcon ? [self.sources faviconFor:item.url] : nil;
     self.glass.image = icon ?: ArcMagnifier();
-    self.glass.contentTintColor = self.theme.dark ? NSColor.whiteColor : NSColor.blackColor;
+    self.glass.contentTintColor = icon ? nil : (self.theme.dark ? NSColor.whiteColor : NSColor.blackColor);
 }
 
 // "git" becomes "github.com" with the added part selected.
@@ -506,6 +504,7 @@ static NSString *ArcShortURL(NSString *url) {
 
 - (void)activateRow:(NSInteger)row inNewTab:(BOOL)forceNewTab {
     NSWindow *window = self.host;
+    if (!ArcSwitcher(window)) { [self hide]; return; }
     TweakItem *item = row >= 0 && row < (NSInteger)self.results.items.count ? self.results.items[row] : nil;
     NSString *text = self.field.stringValue, *url = item.url;
     BOOL newTab = self.newTab || forceNewTab, blank = self.blank;
@@ -650,7 +649,7 @@ static NSEvent *ArcBarKey(NSEvent *event) {
     dispatch_async(dispatch_get_main_queue(), ^{
         ArcBlankCover *cover = weak;
         NSWindow *window = cover.window;
-        if (!window || cover.offered || !ArcBar.on || cover.hiddenOrHasHiddenAncestor || NSIsEmptyRect(cover.visibleRect) || !window.keyWindow || !NSApp.active) return;
+        if (!ArcSwitcher(window) || cover.offered || !ArcBar.on || cover.hiddenOrHasHiddenAncestor || NSIsEmptyRect(cover.visibleRect) || !window.keyWindow || !NSApp.active) return;
         NSArray *close = DPGet(window, &ArcClosedKey);
         if (!ArcIsBlankURL(TweakURLForWindow(window))) return;
         DPSet(window, &ArcClosedKey, nil);

@@ -17,9 +17,16 @@ static BOOL ArcInPeek(NSView *view) {
 }
 
 static void ArcToolbar_setInPlace(id self, SEL _cmd, BOOL keep) {
-    if (!keep && ArcAddressBar.on && ArcInPeek(DPValueForKey(self, @"pane"))) {
-        DPPatch *hide = DPPatchNamed(@"hidePeekURLBar");
-        keep = !hide || !hide->on;
+    if (!keep && ArcAddressBar.on) {
+        NSView *pane = DPValueForKey(self, @"pane");
+        if (ArcInPeek(pane)) {
+            DPPatch *hide = DPPatchNamed(@"hidePeekURLBar");
+            keep = !hide || !hide->on;
+        } else if (pane.window && !ArcSwitcher(pane.window)) {
+            // Hide Toolbar applies globally. Incognito needs the native
+            // address field because it has no ArcLook command bar.
+            keep = YES;
+        }
     }
     DPCallOriginal(ArcToolbar_setInPlace, self, keep);
 }
@@ -229,7 +236,7 @@ static void ArcPlace(NSView *view, BOOL on, NSRect (^place)(NSRect dia)) {
 
 // macOS draws the window buttons 14 points wide for Dia and 12 for Arc.
 static void ArcScaleLights(NSView *lights) {
-    BOOL on = ArcAddressBar.on;
+    BOOL on = ArcAddressBar.on && ArcSwitcher(lights.window);
     for (NSNumber *type in @[ @(NSWindowCloseButton), @(NSWindowMiniaturizeButton), @(NSWindowZoomButton) ]) {
         NSButton *button = [lights.window standardWindowButton:type.unsignedIntegerValue];
         CALayer *layer = button.layer;
@@ -259,7 +266,7 @@ static void ArcLights_layout(NSView *self, SEL _cmd) {
 
 // The window buttons and the sidebar button, at Arc's height, size and spacing.
 static void ArcLayoutButtons(NSView *header) {
-    BOOL on = ArcAddressBar.on;
+    BOOL on = ArcAddressBar.on && ArcSwitcher(header.window);
     NSView *lights = DPFindView(header, ^BOOL(NSView *view) { return DPIsKind(view, DPDiaTrafficLights); });
     NSStackView *row = (NSStackView *)lights.superview;
     if (!row || row == header || ![row isKindOfClass:NSStackView.class] || (!on && !DPGet(row, &ArcPlacedKey))) return;
@@ -360,7 +367,7 @@ static void ArcHeaderBar_layout(NSView *self, SEL _cmd) {
 }
 
 static void ArcLayoutContainer(NSView *container) {
-    BOOL on = ArcAddressBar.on;
+    BOOL on = ArcAddressBar.on && ArcSwitcher(container.window);
     ArcAddressPill *pill = DPGet(container, &ArcBarKey);
     NSView *header = DPSubview(container, DPDiaSidebarHeader);
     if (!on && !pill) return;
@@ -377,7 +384,16 @@ static void ArcLayoutContainer(NSView *container) {
         }
     if (header) ArcLayoutButtons(header);
     NSView *profile = DPFindView(header, ^BOOL(NSView *view) { return strstr(object_getClassName(view), "ProfileIndicatorWrapperView") != NULL; });
-    if (profile) profile.alphaValue = on ? 0 : 1;
+    static char indicatorKey;
+    if (profile) {
+        NSNumber *saved = DPGet(profile, &indicatorKey);
+        if (on && !saved) DPSet(profile, &indicatorKey, @(profile.alphaValue));
+        if (on && profile.alphaValue != 0) profile.alphaValue = 0;
+        else if (!on && saved) {
+            profile.alphaValue = saved.doubleValue;
+            DPSet(profile, &indicatorKey, nil);
+        }
+    }
     if (!on) {
         [pill removeFromSuperview];
         [nav removeFromSuperview];
@@ -413,7 +429,7 @@ void ArcRestyleAddressBar(NSWindow *window) {
 }
 
 NSView *ArcPillIn(NSWindow *window) {
-    if (!ArcAddressBar.on) return nil;
+    if (!ArcAddressBar.on || !ArcSwitcher(window)) return nil;
     for (NSView *container in ArcContainers.allObjects) {
         NSView *pill = DPGet(container, &ArcBarKey);
         if (container.window != window || pill.window != window || pill.hiddenOrHasHiddenAncestor || NSWidth(pill.frame) < 100) continue;
@@ -429,7 +445,8 @@ NSView *ArcPillIn(NSWindow *window) {
 static void ArcRefreshBars(NSWindow *changed) {
     if (!ArcAddressBar.on) return;
     for (NSView *container in ArcContainers.allObjects) {
-        if ((changed && container.window != changed) || !container.window.visible || container.hiddenOrHasHiddenAncestor) continue;
+        if ((changed && container.window != changed) || !container.window.visible || container.hiddenOrHasHiddenAncestor ||
+            !ArcSwitcher(container.window)) continue;
         if (container.window.mainWindow) ArcNoteActiveTab(container.window);
 
         [(ArcAddressPill *)DPGet(container, &ArcBarKey) refresh];
@@ -444,7 +461,7 @@ static void ArcRefreshBars(NSWindow *changed) {
 // Merge selection and title notifications before redrawing this window.
 void ArcRefreshSelection(NSWindow *window) {
     static char pending;
-    if (!ArcAddressBar.on || !window || DPGet(window, &pending)) return;
+    if (!ArcAddressBar.on || !ArcSwitcher(window) || DPGet(window, &pending)) return;
     DPSet(window, &pending, @YES);
     dispatch_async(dispatch_get_main_queue(), ^{
         DPSet(window, &pending, nil);
@@ -454,7 +471,7 @@ void ArcRefreshSelection(NSWindow *window) {
 
 static void ArcWindow_setTitle(NSWindow *self, SEL _cmd, NSString *title) {
     DPCallOriginal(ArcWindow_setTitle, self, title);
-    if (!ArcAddressBar.on) return;
+    if (!ArcAddressBar.on || !ArcSwitcher(self)) return;
     ArcRefreshSelection(self);
     static char settling;
     if (DPGet(self, &settling)) return;
@@ -466,7 +483,7 @@ static void ArcWindow_setTitle(NSWindow *self, SEL _cmd, NSString *title) {
 }
 
 static NSView *ArcProfileButton_hitTest(NSView *self, SEL _cmd, NSPoint point) {
-    return ArcAddressBar.on ? nil : DPCallOriginal(ArcProfileButton_hitTest, self, point);
+    return ArcAddressBar.on && ArcSwitcher(self.window) ? nil : DPCallOriginal(ArcProfileButton_hitTest, self, point);
 }
 
 static void ArcInstallAddressBar(void) {
@@ -488,7 +505,8 @@ static void ArcInstallAddressBar(void) {
 }
 
 static void ArcApplyAddressBar(DPPatch *patch) {
-    for (NSView *pane in DPFindAllViews(DPDiaContentPane)) if (ArcInPeek(pane)) pane.needsLayout = YES;
+    for (NSView *pane in DPFindAllViews(DPDiaContentPane))
+        if (ArcInPeek(pane) || !ArcSwitcher(pane.window)) pane.needsLayout = YES;
     for (NSView *container in DPFindAllViews(DPDiaSidebarContainerRoot)) {
         ArcLayoutContainer(container);
         container.needsLayout = YES;

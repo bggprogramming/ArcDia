@@ -133,14 +133,19 @@ static void ArcRecordTabs(NSArray *windows) {
 static void ArcLookAtTabs(void) { ArcRecordTabs(ArcCurrentWindows()); }
 
 static void ArcPage_close(id self, SEL _cmd, NSInteger timing) {
-    if (ArcUndo.on && !ArcBurstOpen && NSThread.isMainThread) {
+    if (!ArcUndo.on || !NSThread.isMainThread) return DPCallOriginal(ArcPage_close, self, timing);
+    NSWindow *window = [DPValueForKey(self, @"nativeView") window];
+    if (window && !ArcSwitcher(window)) return DPCallOriginal(ArcPage_close, self, timing);
+    if (!ArcBurstOpen) {
         // A just-created tab may close before the first snapshot. Capture it
         // only if its URL hasn't reached the undo history yet.
-        NSString *url = [DPValueForKey(self, @"url") description];
+        // A detached background tab has no reliable window. Only consult
+        // the filtered snapshot in that case, never the page itself.
+        NSString *url = window ? [DPValueForKey(self, @"url") description] : nil;
         BOOL known = NO;
         for (ArcTabNote *note in ArcOpen.objectEnumerator)
             if ([note.url isEqual:url]) { known = YES; break; }
-        if (!ArcOpen || (!known && !ArcIsBlankURL(url))) ArcRecordTabs(ArcRefreshWindows());
+        if (!window || !ArcOpen || (!known && !ArcIsBlankURL(url))) ArcRecordTabs(ArcRefreshWindows());
         ArcBurst++;
         ArcBurstOpen = YES;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -338,7 +343,7 @@ static void ArcInstallUndo(void) {
         }];
         ArcTabsChanged();
         [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown handler:^NSEvent *(NSEvent *event) {
-            if (event.type != NSEventTypeKeyDown || !(event.modifierFlags & NSEventModifierFlagCommand)) ArcTouched = YES;
+            if (ArcSwitcher(event.window) && (event.type != NSEventTypeKeyDown || !(event.modifierFlags & NSEventModifierFlagCommand))) ArcTouched = YES;
             return event;
         }];
     });

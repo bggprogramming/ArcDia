@@ -1,4 +1,6 @@
 // Offscreen AppKit checks. Do not launch either browser or open a profile.
+#import "Shared.m"
+#import "Sidebar.m"
 #import "AddressBar.m"
 #import "Sources.m"
 #import "Undo.m"
@@ -8,7 +10,7 @@
 #import "branding/ArcMenuName.m"
 #import <assert.h>
 
-DPPatch ArcBarTestHide, ArcSidebar;
+DPPatch ArcBarTestHide;
 DPPatch *DPPatchNamed(NSString *key) {
     assert([key isEqual:@"hidePeekURLBar"]);
     return &ArcBarTestHide;
@@ -18,6 +20,146 @@ static Class testView(const char *name) {
     Class c = objc_allocateClassPair(NSView.class, name, 0);
     objc_registerClassPair(c);
     return c;
+}
+
+static char testBrowserKey;
+id DPBrowserOfWindow(NSWindow *window) { return DPGet(window, &testBrowserKey); }
+@interface TestBrowser : NSObject
+@property BOOL isIncognito;
+@end
+@implementation TestBrowser
+- (id)context { return self; }
+- (id)id { return self; }
+@end
+
+static void regular(NSWindow *window) {
+    // Offscreen substitute for Dia's already registered space switcher.
+    [ArcSwitchers setObject:window.contentView forKey:window];
+}
+
+static NSData *iconPNG(int channel, BOOL translucent) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:32 pixelsHigh:32
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    for (NSUInteger y = 0; y < 32; ++y) for (NSUInteger x = 0; x < 32; ++x) {
+        unsigned char *p = rep.bitmapData + y * rep.bytesPerRow + 4 * x;
+        p[3] = translucent && (x < 8 || x >= 24 || y < 8 || y >= 24) ? 0 : 255;
+        for (int c = 0; c < 3; ++c) p[c] = channel == c || channel == 3 ? p[3] : 0;
+    }
+    return [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+}
+
+static NSColor *iconColor(NSImage *image, int x) {
+    NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
+    return [[rep colorAtX:x y:rep.pixelsHigh/2] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+}
+
+static void commandIcons(void) {
+    TweakCommandSources *source = [TweakCommandSources new];
+    NSImage *real = ArcDecodeSiteIcon(iconPNG(1, NO));
+    __block int reads = 0, redraws = 0, side = 0;
+    NSString *site = @"https://example.test/";
+    ArcSiteIcons *icons = [[ArcSiteIcons alloc] initWithLookup:^NSImage *(NSString *origin) {
+        assert(!NSThread.isMainThread && [origin isEqual:site]);
+        return ++reads == 1 ? nil : real;
+    }];
+    [source setValue:icons forKey:@"siteIcons"];
+    TweakItem *tab = [TweakItem new], *history = [TweakItem new];
+    tab.kind = TweakItemTab;
+    tab.url = @"HTTPS://EXAMPLE.TEST/page?option=1#section";
+    history.kind = TweakItemHistory;
+    history.url = @"https://example.test/other";
+    assert([ArcIconOrigin(tab.url) isEqual:site] && tab.usesSiteIcon && history.usesSiteIcon);
+    assert(![source faviconFor:@"about:blank"] && ![source faviconFor:nil]);
+    NSMutableArray *items = [NSMutableArray arrayWithObjects:tab,history,nil];
+    for (int kind = TweakItemSearch; kind <= TweakItemScope; ++kind) {
+        TweakItem *item = [TweakItem new];
+        item.kind = kind;
+        assert(item.usesSiteIcon == (kind == TweakItemURL || kind == TweakItemTab || kind == TweakItemHistory || kind == TweakItemBookmark));
+        if (!item.usesSiteIcon) { item.url = @"https://skip.test/"; [items addObject:item]; }
+    }
+    NSImage *initial = [source faviconFor:tab.url];
+    assert(initial.isValid && !ArcIsGlobe(initial) && initial == [source faviconFor:history.url]);
+    NSView *row = [NSView new];
+    [icons loadOrigin:site forOwner:row ready:^{ side++; }];
+    for (int i=0; i<50; ++i) [source loadIconsFor:items ready:^{ assert(NSThread.isMainThread); redraws++; }];
+    assert(!redraws && !side);
+    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:3];
+    while (!redraws && limit.timeIntervalSinceNow > 0) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    assert(reads == 1 && redraws == 1 && side == 1 && [source faviconFor:tab.url] == initial);
+    [source loadIconsFor:items ready:^{ assert(NO); }];
+    assert([icons entry:site].retryAfter > NSProcessInfo.processInfo.systemUptime);
+    [icons entry:site].retryAfter = 0;
+    [source loadIconsFor:items ready:^{ redraws++; }];
+    tab.url = @"https://changed.test/";
+    NSImage *changed = [source faviconFor:tab.url];
+    while (redraws < 2 && limit.timeIntervalSinceNow > 0) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    assert(reads == 2 && redraws == 2 && side == 1 && [source faviconFor:history.url] == real);
+    assert(changed && changed != real && [source faviconFor:tab.url] == changed);
+    NSImage *white = ArcDecodeSiteIcon(iconPNG(3,YES)), *black = ArcDecodeSiteIcon(iconPNG(-1,YES));
+    assert(iconColor(white,1).alphaComponent > 0.9 && iconColor(white,1).redComponent < 0.3);
+    assert(iconColor(black,1).alphaComponent > 0.9 && iconColor(black,1).redComponent > 0.9);
+    puts("Command icons: first paint, shared site lookup, coalescing, retry, reuse, contrast and action symbols passed");
+}
+
+static void sidebarIcons(void) {
+    assert(!ArcIconOrigin(nil) && !ArcIconOrigin(@"about:blank") && !ArcIconOrigin(@"file:///tmp/a"));
+    assert([ArcIconOrigin(@"https://example.test:443/path?p=10#part") isEqual:@"https://example.test:443/"]);
+    assert([ArcIconOrigin(@"http://localhost:8000/path") isEqual:@"http://localhost:8000/"]);
+    NSImage *globe = [NSImage imageWithSystemSymbolName:@"globe" accessibilityDescription:nil];
+    NSImage *spinner = [NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:nil];
+    NSImage *native = [[NSImage alloc] initWithSize:NSMakeSize(16, 16)];
+    NSImage *mark = ArcSiteLetter(@"https://www.example.test/");
+    assert(ArcIsGlobe(globe) && !ArcIsGlobe(spinner) && !ArcIsGlobe(native) && !ArcIsGlobe(mark));
+    assert(mark.isValid && mark.TIFFRepresentation.length && mark.size.width == 16);
+    NSImageView *icon = [NSImageView imageViewWithImage:globe];
+    ArcReplaceGlobe(icon, mark);
+    assert(icon.image == mark);
+    ArcReplaceGlobe(icon, nil);
+    assert(icon.image == globe && !DPGet(icon, &ArcSiteKey));
+    ArcReplaceGlobe(icon, mark);
+    icon.image = native;
+    ArcReplaceGlobe(icon, mark);
+    assert(icon.image == native && !DPGet(icon, &ArcSiteKey));
+    icon.image = spinner;
+    ArcReplaceGlobe(icon, mark);
+    assert(icon.image == spinner && !DPGet(icon, &ArcSiteKey));
+    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0,0,260,41)];
+    [content addSubview:icon];
+    assert(!ArcRowOrigin(content));
+    icon.image = globe;
+    ArcReplaceGlobe(icon, mark);
+    ArcStyleSiteIcon(content);
+    assert(icon.image == globe);
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSURL *file = [fm.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    sqlite3 *handle;
+    assert(sqlite3_open(file.fileSystemRepresentation,&handle) == SQLITE_OK);
+    const char *sql = "CREATE TABLE icon_mapping (page_url,icon_id);"
+        "CREATE TABLE favicon_bitmaps (icon_id,width,image_data);"
+        "INSERT INTO icon_mapping VALUES ('https://example.test/other',1),('https://example.test/',2),"
+        "('http://localhost:8081/app',3),('https://www.second.test/page',4),('https://example.test.invalid/',5);"
+        "INSERT INTO favicon_bitmaps VALUES (2,64,x'00');";
+    assert(sqlite3_exec(handle,sql,NULL,NULL,NULL) == SQLITE_OK);
+    for (int i=0; i<=5; ++i) {
+        NSData *png = iconPNG(i == 2 ? 1 : 0, NO);
+        sqlite3_stmt *stmt = NULL;
+        assert(sqlite3_prepare_v2(handle,"INSERT INTO favicon_bitmaps VALUES (?1,?2,?3)",-1,&stmt,NULL) == SQLITE_OK);
+        sqlite3_bind_int64(stmt,1,i ?: 2);
+        sqlite3_bind_int64(stmt,2,i ? 32 : 16);
+        sqlite3_bind_blob(stmt,3,png.bytes,(int)png.length,SQLITE_TRANSIENT);
+        assert(sqlite3_step(stmt) == SQLITE_DONE);
+        sqlite3_finalize(stmt);
+    }
+    sqlite3_close(handle);
+    NSArray *db = @[file.path];
+    assert(iconColor(ArcSavedIcon(@"https://example.test/",db),8).greenComponent > 0.9);
+    assert(iconColor(ArcSavedIcon(@"https://example.test/other",db),8).redComponent > 0.9);
+    assert(ArcSavedIcon(@"http://localhost:8081/",db).isValid);
+    assert(ArcSavedIcon(@"https://second.test/",db).isValid);
+    assert(!ArcSavedIcon(@"http://localhost:8080/",db) && !ArcSavedIcon(@"http://example.test/",db));
+    assert(!ArcSavedIcon(@"https://test/",db) && !ArcSavedIcon(@"https://other.test/",db));
+    assert([fm removeItemAtURL:file error:nil]);
+    puts("Sidebar site icons: globe replacement, native icons, loading, reuse, restore, cache lookup and port isolation passed");
 }
 
 static void blankRows(void) {
@@ -56,7 +198,6 @@ static void blankRows(void) {
     assert(NSMinY(ArcMoved(inset,all[2]).frame) == NSMaxY(ArcMoved(inset,all[0]).frame));
     puts("Sidebar: duplicate button, blank tabs, real pages titled New, gap removal, drag and restoration passed");
 }
-void ArcFoldersChanged(NSView *list) {}
 
 @interface TestRow : NSCollectionViewItem
 @end
@@ -107,7 +248,7 @@ static void closingRows(void) {
 
     // Use AppKit's actual batch changes. Check before it gets another layout
     // pass, which used to cover up a bad intermediate frame.
-    enum { First, Middle, Multiple, Disabled, OtherSection };
+    enum { First, Middle, Multiple, Disabled, PrivateWindow, OtherSection };
     for (int test = First; test <= OtherSection; ++test) {
         NSRect frame = NSMakeRect(0,0,275,500);
         NSWindow *w = [[NSWindow alloc] initWithContentRect:frame styleMask:0 backing:NSBackingStoreBuffered defer:NO];
@@ -119,6 +260,7 @@ static void closingRows(void) {
         rows.collectionViewLayout = layout;
         scroll.documentView = rows;
         w.contentView = scroll;
+        if (test != PrivateWindow) regular(w);
         [rows registerClass:TestRow.class forItemWithIdentifier:@"row"];
         rows.count = 7;
         rows.dataSource = rows;
@@ -146,7 +288,7 @@ static void closingRows(void) {
         } completionHandler:nil];
         assert([rows indexPathForItem:next].item == start && NSMinY(next.view.frame) == before - n * 41);
         BOOL animated = [next.view.layer animationForKey:@"position"] != nil;
-        assert(animated == (test == Disabled || test == OtherSection));
+        assert(animated == (test == Disabled || test == PrivateWindow || test == OtherSection));
         assert(!w.visible);
         ArcSidebar.on = NO;
     }
@@ -411,6 +553,7 @@ NSMenuItem *DPMenuItem(NSString *title, void (^action)(void)) { return [[NSMenuI
 static void switching(TimingApp *app) {
     NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,720,480) styleMask:0 backing:NSBackingStoreBuffered defer:YES];
     w.identifier = @"switch-test";
+    regular(w);
     NSRect frame = w.contentView.bounds;
     NSView *split = [[testView(DPDiaSplitPane) alloc] initWithFrame:frame];
     NSView *pane = [[testView(DPDiaContentPane) alloc] initWithFrame:frame];
@@ -473,6 +616,7 @@ static void snapshots(TimingApp *app) {
     NSWindow *b = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,640,480) styleMask:0 backing:NSBackingStoreBuffered defer:YES];
     a.identifier = @"window-a";
     b.identifier = @"window-b";
+    regular(a); regular(b);
     NSDictionary *one = @{@"tabId":@"a", @"URL":@"https://a.test/"};
     NSDictionary *two = @{@"tabId":@"b", @"URL":@"https://b.test/"};
     app.scripted = @[@{@"windowId":a.identifier, @"activeTab":one, @"appleScriptTabs":@[one]},
@@ -549,6 +693,104 @@ static void restoreTargets(void) {
     puts("Redo: skips navigated tabs and isolates repeated URLs by window and space, active tab last");
 }
 
+// The private test window contains no page or profile. A read from its
+// scripting tab list, even if the result is thrown away, fails this test.
+@interface PrivateScriptWindow : NSObject
+@property (copy) NSString *windowId;
+@property NSUInteger reads;
+@end
+@implementation PrivateScriptWindow
+- (NSArray *)appleScriptTabs { self.reads++; return @[]; }
+- (NSArray *)appleScriptProfiles { self.reads++; return @[]; }
+- (id)activeTab { self.reads++; return nil; }
+@end
+
+static void incognito(TimingApp *app) {
+    NSRect frame = NSMakeRect(0,0,750,600);
+    NSWindow *normal = [[NSWindow alloc] initWithContentRect:frame styleMask:0 backing:NSBackingStoreBuffered defer:YES];
+    NSWindow *incog = [[NSWindow alloc] initWithContentRect:frame styleMask:0 backing:NSBackingStoreBuffered defer:YES];
+    normal.identifier = @"ordinary";
+    incog.identifier = @"private";
+    NSView *spaces = [NSView new];
+    [normal.contentView addSubview:spaces];
+    ArcRegisterSwitcher(spaces);
+    assert(!ArcSwitcher(normal));
+    [spaces addSubview:[objc_getClass(DPDiaSpaceSwitcherItem) new]];
+    ArcRegisterSwitcher(spaces);
+    assert(ArcSwitcher(normal) == spaces);
+    assert(!ArcSwitcher(incog));
+    TestBrowser *context = [TestBrowser new];
+    context.isIncognito = YES;
+    DPSet(incog, &testBrowserKey, context);
+    NSView *stale = [NSView new];
+    [incog.contentView addSubview:stale];
+    [stale addSubview:[objc_getClass(DPDiaSpaceSwitcherItem) new]];
+    ArcRegisterSwitcher(stale);
+    assert(ArcPrivateContext(incog) && !ArcSwitcher(incog));
+    assert(!ArcPrivateContext(normal));
+    ArcAddressBar.on = ArcSidebar.on = ArcBar.on = ArcUndo.on = YES;
+    assert(ArcSidebarIn(normal) && !ArcSidebarIn(incog));
+    assert(!ArcShowBar(incog,NO) && !ArcShowBar(incog,YES));
+    assert(!ArcWindowYields(incog) && !ArcHasLibrary(incog));
+    TestHover *hover = [TestHover new];
+    hover.pane = incog.contentView;
+    hover.inPlace = NO;
+    assert(hover.inPlace);
+    hover.pane = normal.contentView;
+    hover.inPlace = NO;
+    assert(!hover.inPlace);
+
+    NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0,0,354,600)];
+    NSView *head = [[objc_getClass(DPDiaSidebarHeader) alloc] initWithFrame:NSMakeRect(0,0,354,46)];
+    NSView *badge = [[testView("TestProfileIndicatorWrapperView") alloc] initWithFrame:NSMakeRect(118,6,80,36)];
+    badge.alphaValue = 0.8;
+    [head addSubview:badge];
+    [container addSubview:head];
+    NSView *foot = [[NSView alloc] initWithFrame:NSMakeRect(0,540,354,60)];
+    [container addSubview:foot];
+    NSView *section = [[NSView alloc] initWithFrame:NSMakeRect(0,59,354,49)];
+    [section addSubview:[NSTextField labelWithString:@"Recents"]];
+    [container addSubview:section];
+    [incog.contentView addSubview:container];
+    for (NSNumber *width in @[@185,@236,@354,@510]) {
+        container.frame = NSMakeRect(0,0,width.doubleValue,600);
+        ArcLayoutContainer(container);
+        ArcStyleFooter(foot);
+        ArcStyleHeader(section);
+        assert(!DPGet(container,&ArcBarKey) && !DPGet(head,&ArcNavKey));
+        assert(fabs(badge.alphaValue-0.8)<0.001 && !DPGet(foot,&ArcFooterKey));
+        assert(!DPGet(section,&ArcNewTabKey) && !DPGet(section,&ArcDividerKey));
+        assert(!ArcIsHidden(section.subviews.firstObject));
+    }
+    [normal.contentView addSubview:container];
+    ArcLayoutContainer(container);
+    assert(DPGet(container,&ArcBarKey) && DPGet(head,&ArcNavKey) && !badge.alphaValue);
+    [incog.contentView addSubview:container];
+    ArcLayoutContainer(container);
+    assert(!DPGet(container,&ArcBarKey) && !DPGet(head,&ArcNavKey) && fabs(badge.alphaValue-0.8)<0.001);
+
+    PrivateScriptWindow *hidden = [PrivateScriptWindow new];
+    hidden.windowId = incog.identifier;
+    NSDictionary *tab = @{@"title":@"Test", @"tabId":@"one", @"URL":@"https://example.test/"};
+    NSDictionary *script = @{@"windowId":normal.identifier,@"activeTab":tab,@"appleScriptTabs":@[tab]};
+    app.scripted = @[hidden,script];
+    NSArray *filtered = ArcRefreshWindows();
+    assert([filtered isEqual:@[script]]);
+    assert(!ArcDisplayedURL(incog) && !ArcScriptWindow(incog) && !TweakActiveTabForWindow(incog));
+    assert(!ArcBlankIDs(incog).count && !ArcScriptTab(incog.identifier,@"one"));
+    ArcNoteActiveTab(incog);
+    NSArray *results = [[TweakCommandSources new] loadTabs];
+    assert(results.count == 1 && [[results.firstObject windowId] isEqual:normal.identifier]);
+    NSDictionary *front = nil;
+    NSDictionary *tabs = ArcReadTabs(app.scripted,&front);
+    assert(tabs.count == 1 && front.count == 1 && !front[incog.identifier]);
+    assert(hidden.reads == 0);
+    ArcAddressBar.on = ArcSidebar.on = ArcBar.on = ArcUndo.on = NO;
+    app.scripted = @[];
+    ArcRefreshWindows();
+    puts("Incognito: native toolbar, indicator, New Tab and footer, no Library, search, snapshots or undo leakage passed");
+}
+
 static void menuName(void) {
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@"Main"];
     NSMenuItem *app = [bar addItemWithTitle:@"Dia" action:nil keyEquivalent:@""];
@@ -571,10 +813,15 @@ int main(void) {
     @autoreleasepool {
         TimingApp *app = [TimingApp sharedApplication];
         [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
+        ArcSwitchers = [NSMapTable weakToWeakObjectsMapTable];
+        testView(DPDiaSpaceSwitcherItem);
+        testView(DPDiaSidebarHeader);
         snapshots(app);
         restoreTargets();
         navigation();
         blankRows();
+        sidebarIcons();
+        commandIcons();
         closingRows();
         preview();
         switching(app);
@@ -583,6 +830,7 @@ int main(void) {
         localScopes();
         recentTabs();
         library();
+        incognito(app);
         menuName();
     }
     return 0;
@@ -590,9 +838,6 @@ int main(void) {
 
 NSString *DPAppSupport(NSString *path) { return @"/dev/null/unused"; }
 void DPOnLaunch(void (^work)(void)) {}
-void ArcRedrawNewTabRows(void) {}
-void ArcRestyleActive(void) {}
-void ArcRestyleTiles(void) {}
 void ArcRestyleWindow(NSWindow *window) {}
 
 // Also allow running the checks with the optional site controls installed.
@@ -601,3 +846,4 @@ NSMenu *ArcReloadMenu(NSWindow *window) { return nil; }
 NSMenu *ArcSiteControlMenu(NSWindow *window) { return nil; }
 NSString *DPRowName(NSCollectionView *rows, NSIndexPath *path) { return nil; }
 NSString *DPTabIn(NSString *name) { return nil; }
+id DPViewModelDelegate(NSView *view) { return nil; }

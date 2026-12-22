@@ -76,6 +76,16 @@ static NSColor *ArcBytes(int r, int g, int b) { return [NSColor colorWithSRGBRed
 
 static NSMapTable<NSWindow *, NSView *> *ArcSwitchers;
 
+// Dia normally omits the space switcher in Incognito. An empty switcher
+// or a browser reporting a private context must never opt the window in.
+extern id DPBrowserOfWindow(NSWindow *) __attribute__((weak_import));
+static BOOL ArcPrivateContext(NSWindow *window) {
+    id browser = window && DPBrowserOfWindow ? DPBrowserOfWindow(window) : nil;
+    id context = [browser respondsToSelector:@selector(context)] ? DPValueForKey(browser, @"context") : nil;
+    id identity = [context respondsToSelector:@selector(id)] ? DPValueForKey(context, @"id") : nil;
+    return [identity respondsToSelector:@selector(isIncognito)] && [DPValueForKey(identity, @"isIncognito") boolValue];
+}
+
 NSView *ArcSwitcher(NSWindow *window) {
     if (!window) return nil;
     NSView *known = [ArcSwitchers objectForKey:window];
@@ -164,13 +174,33 @@ BOOL ArcIsHidden(NSView *view) {
     return NO;
 }
 
+static void ArcRegisterSwitcher(NSView *view) {
+    NSWindow *window = view.window;
+    if (!window) return;
+    NSView *previous = [ArcSwitchers objectForKey:window];
+    BOOL regular = DPSubview(view, DPDiaSpaceSwitcherItem) && !ArcPrivateContext(window);
+    if (regular && previous != view) [ArcSwitchers setObject:view forKey:window];
+    else if (!regular && previous == view) [ArcSwitchers removeObjectForKey:window];
+    else return;
+    // The sidebar, page toolbar and list can all lay out before the switcher.
+    // Revisit them once, after the current layout pass has finished.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!window.contentView) return;
+        ArcTabsChanged();
+        ArcRestyleWindow(window);
+        DPFindView(window.contentView, ^BOOL(NSView *v) {
+            if (DPIsKind(v, DPDiaSidebarContainerRoot) || DPIsKind(v, DPDiaContentPane) ||
+                DPIsKind(v, DPDiaNewTabPage) || DPIsKind(v, DPDiaTabList)) v.needsLayout = YES;
+            if (DPIsKind(v, DPDiaTabListCollection) && [v isKindOfClass:NSCollectionView.class])
+                [((NSCollectionView *)v).collectionViewLayout invalidateLayout];
+            return NO;
+        });
+    });
+}
+
 static void ArcSwitcher_layout(NSView *self, SEL _cmd) {
     DPCallOriginal(ArcSwitcher_layout, self);
-    if (self.window && [ArcSwitchers objectForKey:self.window] != self) {
-        [ArcSwitchers setObject:self forKey:self.window];
-        NSWindow *window = self.window;
-        dispatch_async(dispatch_get_main_queue(), ^{ ArcRestyleWindow(window); });
-    }
+    ArcRegisterSwitcher(self);
 }
 
 BOOL ArcDim(NSWindow *window) { return !NSApp.active || (!window.mainWindow && !window.keyWindow); }

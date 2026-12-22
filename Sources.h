@@ -22,6 +22,7 @@ id ArcScriptTab(NSString *windowID, NSString *tabID);
 void ArcNoteActiveTab(NSWindow *window);
 id ArcRecentSurvivor(NSWindow *window, NSString *closing);
 BOOL ArcIsBlankURL(NSString *url);
+void ArcStyleSiteIcon(NSView *content);
 
 
 typedef NS_ENUM(NSInteger, TweakItemKind) {
@@ -38,6 +39,7 @@ typedef NS_ENUM(NSInteger, TweakItemKind) {
 
 @interface TweakItem : NSObject
 @property (nonatomic) TweakItemKind kind;
+@property (nonatomic, readonly) BOOL usesSiteIcon;
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *detail;     // URL, shortcut, or "Switch to tab"
 @property (nonatomic, copy) NSString *url;
@@ -64,7 +66,7 @@ typedef NS_ENUM(NSInteger, TweakItemKind) {
 - (NSString *)searchURLFor:(NSString *)text;
 @property (nonatomic, copy) NSString *activeTabID;
 - (void)loadIconsFor:(NSArray<TweakItem *> *)items ready:(void (^)(void))ready;
-- (NSImage *)faviconFor:(NSString *)url;  // cached; nil if unknown
+- (NSImage *)faviconFor:(NSString *)url;  // saved artwork or a site initial for web URLs
 @end
 
 NSString *TweakShortcutString(NSMenuItem *item);

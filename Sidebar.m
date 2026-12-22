@@ -1,5 +1,6 @@
 // Arc's tab list: space title, folder icons, row text, divider with New Tab, and space icons in the footer.
 #import "Library.h"
+#import "Sources.h"
 #import <objc/message.h>
 
 static char ArcIconKey, ArcTextKey, ArcFolderKey, ArcNewTabKey, ArcListKey, ArcItemKey, ArcDotKey, ArcEmojiKey, ArcFooterKey, ArcColorKey, ArcFontKey, ArcTitleKey, ArcRoleKey, ArcDockKey, ArcLineKey, ArcTileKey, ArcCardKey, ArcRaiseKey, ArcSwitcherKey, ArcSectionsKey, ArcRadiusKey, ArcRingKey, ArcBreakKey, ArcShapeKey, ArcBlankKey, ArcDividerKey, ArcOpenedKey, ArcRoomKey, ArcWashKey;
@@ -9,7 +10,7 @@ typedef enum { ArcTabText = 1, ArcFolderText, ArcNewText } ArcRole;
 
 static void ArcStyleLabel(NSTextField *label, ArcRole role) {
     if (!label) return;
-    BOOL on = ArcSidebar.on;
+    BOOL on = ArcSidebarIn(label.window);
     if (!on && !DPGet(label, &ArcRoleKey)) return;
     DPSet(label, &ArcRoleKey, on ? @(role) : nil);
     ArcTheme *theme = ArcThemeFor(label.window);
@@ -24,7 +25,7 @@ static void ArcStyleLabel(NSTextField *label, ArcRole role) {
 }
 
 static void ArcLabel_setTextColor(NSTextField *self, SEL _cmd, NSColor *color) {
-    NSNumber *role = ArcSidebar.on ? DPGet(self, &ArcRoleKey) : nil;
+    NSNumber *role = ArcSidebarIn(self.window) ? DPGet(self, &ArcRoleKey) : nil;
     if (role && color) {
         NSArray *saved = DPGet(self, &ArcColorKey);
         if (![saved.lastObject isEqual:color]) {
@@ -46,7 +47,7 @@ static NSRect ArcTextFrame(NSTextField *label, NSRect dia, CGFloat room) {
 // Dia sets these frames again on every layout, some of them animated. Changing the frame on its way in keeps the title still,
 // where moving it back afterwards made it slide.
 static BOOL ArcPinFrame(NSView *view, const void *key, NSRect *frame, NSRect (^ours)(NSRect dia)) {
-    NSArray *saved = ArcSidebar.on ? DPGet(view, key) : nil;
+    NSArray *saved = ArcSidebarIn(view.window) ? DPGet(view, key) : nil;
     if (!saved || [saved.lastObject isEqual:[NSValue valueWithRect:*frame]]) return NO;
     NSRect target = ours(*frame);
     DPOverride(view, key, [NSValue valueWithRect:*frame], [NSValue valueWithRect:target]);
@@ -66,7 +67,7 @@ static void ArcIcons_setFrame(NSView *self, SEL _cmd, NSRect frame) {
 }
 
 static void ArcShiftRow(NSView *icon, NSView *label, CGFloat room) {
-    BOOL on = ArcSidebar.on;
+    BOOL on = ArcSidebarIn((label ?: icon).window);
     if (label) DPSet(label, &ArcRoomKey, on ? @(room) : nil);
     ArcShift(icon, &ArcIconKey, on, ^NSRect(NSRect dia) { return NSOffsetRect(dia, 3, 0); });
     ArcShift(label, &ArcTextKey, on, ^NSRect(NSRect dia) { return ArcTextFrame((NSTextField *)label, dia, room); });
@@ -95,6 +96,7 @@ static void ArcStyleTab(NSView *content) {
     if (close && !close.hidden && close.alphaValue > 0.01) room = MIN(room, NSMinX(close.frame) - 4);
     ArcStyleLabel(label, ArcTabText);
     ArcShiftRow(icon, label, room);
+    ArcStyleSiteIcon(content);
 }
 
 static void ArcTabContent_layout(NSView *self, SEL _cmd) {
@@ -109,7 +111,7 @@ static BOOL ArcFolderIsOpen(NSView *chevron) {
 }
 
 static void ArcStyleFolder(NSView *cell) {
-    BOOL on = ArcSidebar.on;
+    BOOL on = ArcSidebarIn(cell.window);
     NSView *row = nil;
     for (NSView *sub in cell.subviews)
         if (ArcLabelIn(sub)) { row = sub; break; }
@@ -175,7 +177,7 @@ static void ArcFolder_updateLayer(NSView *self, SEL _cmd) {
 // Opening a folder changes the list's layout, but not always the folder's own.
 void ArcFoldersChanged(NSView *list) {
     static char pending;
-    if (!ArcSidebar.on || !list || DPGet(list, &pending)) return;
+    if (!ArcSidebarIn(list.window) || DPGet(list, &pending)) return;
     DPSet(list, &pending, @YES);
     __weak NSView *weak = list;
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -249,7 +251,7 @@ static void ArcBlankLayer(CALayer *layer, BOOL blank) {
 
 static void ArcStyleShape(NSView *shape) {
     ArcRowCard *card = DPGet(shape, &ArcShapeKey);
-    BOOL on = ArcSidebar.on;
+    BOOL on = ArcSidebarIn(shape.window);
     if (!on && !card) return;
     if (on && !card) DPSet(shape, &ArcShapeKey, card = [[ArcRowCard alloc] initWithFrame:shape.bounds]);
     if (on && card.superview != shape) [shape addSubview:card];
@@ -373,7 +375,7 @@ void ArcRedrawNewTabRows(void) {
 }
 
 static void ArcStyleHeader(NSView *header) {
-    BOOL on = ArcSidebar.on;
+    BOOL on = ArcSidebarIn(header.window);
     NSTextField *label = nil;
     NSView *chevron = nil, *firstButton = nil;
     for (NSView *sub in header.subviews) {
@@ -407,7 +409,7 @@ static void ArcStyleHeader(NSView *header) {
     if ([DPSwiftValue(header, @"isCollapsed") boolValue] && !DPGet(header, &ArcOpenedKey) && [header respondsToSelector:NSSelectorFromString(@"handleDisclosureButtonClick")]) {
         DPSet(header, &ArcOpenedKey, @YES);
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (header.window && [DPSwiftValue(header, @"isCollapsed") boolValue])
+            if (ArcSidebarIn(header.window) && [DPSwiftValue(header, @"isCollapsed") boolValue])
                 ((void (*)(id, SEL))objc_msgSend)(header, NSSelectorFromString(@"handleDisclosureButtonClick"));
         });
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ DPSet(header, &ArcOpenedKey, nil); });
@@ -452,7 +454,7 @@ static void ArcStyleHeader(NSView *header) {
 static NSView *ArcHeader_hitTest(NSView *self, SEL _cmd, NSPoint point) {
     NSView *hit = DPCallOriginal(ArcHeader_hitTest, self, point);
     NSView *row = DPGet(self, &ArcNewTabKey);
-    if (!ArcSidebar.on || !DPGet(self, &ArcTitleKey)) return hit;
+    if (!ArcSidebarIn(self.window) || !DPGet(self, &ArcTitleKey)) return hit;
     for (NSView *v = hit; v && v != self; v = v.superview) if (strstr(object_getClassName(v), "SectionHeaderButton")) return hit;
     NSPoint inside = [self convertPoint:point fromView:self.superview];
     if (row.superview == self && NSPointInRect(inside, row.frame)) return row;
@@ -462,6 +464,7 @@ static NSView *ArcHeader_hitTest(NSView *self, SEL _cmd, NSPoint point) {
 static void ArcHeader_layout(NSView *self, SEL _cmd) {
     DPCallOriginal(ArcHeader_layout, self);
     ArcStyleHeader(self);
+    if (!ArcSidebarIn(self.window)) return;
     for (NSView *v = self.superview; v; v = v.superview)
         if (DPIsKind(v, DPDiaTabList)) { v.needsLayout = YES; break; }
 }
@@ -483,7 +486,7 @@ static NSRect ArcTileFrame(NSView *tile, NSRect dia) {
 }
 
 static void ArcTile_setFrame(NSView *self, SEL _cmd, NSRect frame) {
-    if (ArcSidebar.on && DPIsKind(self.superview, "TabSurface.TabDockView")) {
+    if (ArcSidebarIn(self.window) && DPIsKind(self.superview, "TabSurface.TabDockView")) {
         NSArray *saved = DPGet(self, &ArcTileKey);
         if (![saved.lastObject isEqual:[NSValue valueWithRect:frame]]) {
             NSRect ours = ArcTileFrame(self, frame);
@@ -496,7 +499,7 @@ static void ArcTile_setFrame(NSView *self, SEL _cmd, NSRect frame) {
 
 // Arc's corners are 12 points where Dia's are 10.
 static void ArcRound(NSView *view) {
-    BOOL on = ArcSidebar.on;
+    BOOL on = ArcSidebarIn(view.window);
     if (!on && !DPGet(view, &ArcRadiusKey)) return;
     if (on && view.layer.cornerRadius != 10) return;
     DPSet(view, &ArcRadiusKey, on ? @YES : nil);
@@ -517,7 +520,7 @@ static CGFloat ArcTileWhite(BOOL dark, BOOL dim) {
 
 // The favorite that's showing gets a lighter fill and a 2 point ring.
 static void ArcStyleTile(NSView *tile) {
-    BOOL on = ArcSidebar.on && DPIsKind(tile.superview, "TabSurface.TabDockView");
+    BOOL on = ArcSidebarIn(tile.window) && DPIsKind(tile.superview, "TabSurface.TabDockView");
     NSView *card = DPSubview(tile, "ARCUI.FlippedView");
     ArcTileRing *ring = DPGet(tile, &ArcRingKey);
     if (!card) return;
@@ -574,7 +577,7 @@ static void ArcStyleCard(NSView *background) {
         NSRect dia = [DPDiaValue(sub, &ArcCardKey, [NSValue valueWithRect:sub.frame]) rectValue];
         if (fabs(NSMinX(dia) - 6) > 0.6 || fabs(NSWidth(dia) - (width - 12)) > 0.6) continue;
         // 36 points tall in a 41 point row.
-        ArcShift(sub, &ArcCardKey, ArcSidebar.on, ^NSRect(NSRect from) { return NSInsetRect(from, 2, MAX(0, (NSHeight(from) - 36) / 2)); });
+        ArcShift(sub, &ArcCardKey, ArcSidebarIn(sub.window), ^NSRect(NSRect from) { return NSInsetRect(from, 2, MAX(0, (NSHeight(from) - 36) / 2)); });
         ArcRound(sub);
     }
 }
@@ -587,17 +590,18 @@ static void ArcCard_layout(NSView *self, SEL _cmd) {
 #pragma mark Dia's own New Tab row, under the list
 
 static BOOL ArcHasNewTabRow(NSView *list) {
-    return ArcSidebar.on && DPFindView(list, ^BOOL(NSView *v) { return [v isKindOfClass:ArcNewTabRow.class]; }) != nil;
+    return ArcSidebarIn(list.window) && DPFindView(list, ^BOOL(NSView *v) { return [v isKindOfClass:ArcNewTabRow.class]; }) != nil;
 }
 
 // Dia's button is hidden for as long as the list has a Recents section. That section's header, with our row in it,
 // is taken out of the list while it's scrolled away.
 static BOOL ArcReplacesNewTab(NSView *list) {
+    if (!ArcSidebarIn(list.window)) return NO;
     NSCollectionView *rows = (NSCollectionView *)DPFindView(list, ^BOOL(NSView *v) { return DPIsKind(v, DPDiaTabListCollection); });
     NSNumber *sections = [rows isKindOfClass:NSCollectionView.class] ? @(rows.numberOfSections) : nil;
     BOOL found = ArcHasNewTabRow(list);
     if (found && sections) DPSet(list, &ArcSectionsKey, sections);
-    return ArcSidebar.on && (found || (sections && [DPGet(list, &ArcSectionsKey) isEqual:sections]));
+    return found || (sections && [DPGet(list, &ArcSectionsKey) isEqual:sections]);
 }
 
 static void ArcStyleNewTab(NSView *view) {
@@ -608,7 +612,7 @@ static void ArcStyleNewTab(NSView *view) {
 static void ArcNewTab_layout(NSView *self, SEL _cmd) {
     DPCallOriginal(ArcNewTab_layout, self);
     ArcStyleNewTab(self);
-    if (ArcSidebar.on && DPIsKind(self, DPDiaNewTabButton)) ArcNoteNativeButton(self);
+    if (ArcSidebarIn(self.window) && DPIsKind(self, DPDiaNewTabButton)) ArcNoteNativeButton(self);
 }
 
 static void ArcStyleList(NSView *list) {
@@ -619,7 +623,7 @@ static void ArcStyleList(NSView *list) {
     }
     // Dia puts its New Tab button below the list or, with a short list, in it as the last row.
     if (!scroll) return;
-    BOOL ours = ArcReplacesNewTab(list), on = ArcSidebar.on;
+    BOOL ours = ArcReplacesNewTab(list), on = ArcSidebarIn(list.window);
     NSView *dock = DPSubview(list, "TabSurface.TabDockView");
     __block CGFloat extra = 0;
     if (dock && !dock.hidden) {
@@ -648,7 +652,7 @@ static void ArcList_layout(NSView *self, SEL _cmd) {
 }
 
 static NSView *ArcNewTab_hitTest(NSView *self, SEL _cmd, NSPoint point) {
-    return ArcSidebar.on && ArcIsHidden(self) ? nil : DPCallOriginal(ArcNewTab_hitTest, self, point);
+    return ArcSidebarIn(self.window) && ArcIsHidden(self) ? nil : DPCallOriginal(ArcNewTab_hitTest, self, point);
 }
 
 #pragma mark Footer
@@ -699,7 +703,7 @@ static NSRect ArcItemFrame(NSView *item, NSRect dia) {
 }
 
 static void ArcItem_setFrame(NSView *self, SEL _cmd, NSRect frame) {
-    if (ArcSidebar.on && DPIsKind(self.superview, DPDiaSpaceSwitcher)) {
+    if (ArcSidebarIn(self.window) && DPIsKind(self.superview, DPDiaSpaceSwitcher)) {
         NSArray *saved = DPGet(self, &ArcItemKey);
         if (![saved.lastObject isEqual:[NSValue valueWithRect:frame]]) {
             NSRect ours = ArcItemFrame(self, frame);
@@ -726,7 +730,7 @@ static CABasicAnimation *ArcItemScale(NSView *item, CGFloat scale) {
 
 // Arc's space icon shrinks a little while it's held.
 static void ArcItem_mouseDown(NSView *self, SEL _cmd, NSEvent *event) {
-    if (!ArcSidebar.on || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) { DPCallOriginal(ArcItem_mouseDown, self, event); return; }
+    if (!ArcSidebarIn(self.window) || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) { DPCallOriginal(ArcItem_mouseDown, self, event); return; }
     __weak NSView *item = self;
     __block id monitor = nil;
     void (^release)(void) = ^{
@@ -743,7 +747,7 @@ static void ArcItem_mouseDown(NSView *self, SEL _cmd, NSEvent *event) {
 }
 
 static void ArcStyleItem(NSView *item) {
-    BOOL on = ArcSidebar.on;
+    BOOL on = ArcSidebarIn(item.window);
     NSImageView *emoji = DPGet(item, &ArcEmojiKey);
     ArcRowWash *wash = DPGet(item, &ArcWashKey);
     if (!on && !DPGet(item, &ArcItemKey)) return;
@@ -872,7 +876,7 @@ static NSImage *ArcArchiveImage(void) {
 @end
 
 static void ArcStyleFooter(NSView *footer) {
-    BOOL on = ArcSidebar.on;
+    BOOL on = ArcSidebarIn(footer.window);
     ArcFooterButtons *buttons = DPGet(footer, &ArcFooterKey);
     NSView *switcher = DPSubview(footer, DPDiaSpaceSwitcher);
     // Arc centers these 25 points above the bottom of the window.
@@ -898,7 +902,7 @@ static void ArcStyleFooter(NSView *footer) {
 
 static void ArcFooter_layout(NSView *self, SEL _cmd) {
     DPCallOriginal(ArcFooter_layout, self);
-    if (ArcSidebar.on || DPGet(self, &ArcFooterKey)) ArcStyleFooter(self);
+    if (ArcSidebarIn(self.window) || DPGet(self, &ArcFooterKey)) ArcStyleFooter(self);
 }
 
 #pragma mark Patch
@@ -910,7 +914,7 @@ void ArcRestyleSidebar(NSWindow *window) {
         else if (DPIsKind(view, "TabList.TabListSectionHeaderView")) ArcStyleHeader(view);
         else if (DPIsKind(view, DPDiaTabList)) ArcStyleList(view);
         else if (DPIsKind(view, DPDiaPinnedTab)) {
-            ArcShift(view, &ArcTileKey, ArcSidebar.on, ^NSRect(NSRect dia) { return ArcTileFrame(view, dia); });
+            ArcShift(view, &ArcTileKey, ArcSidebarIn(window), ^NSRect(NSRect dia) { return ArcTileFrame(view, dia); });
             ArcStyleTile(view);
         }
         else if (DPIsKind(view, DPDiaTabBackground)) ArcStyleCard(view);

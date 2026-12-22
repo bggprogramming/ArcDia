@@ -8,7 +8,7 @@ Search open tabs by space, bring back the sidebar address bar and use your own s
 
 ![ArcLook Setup on a Mac, showing a sidebar illustration and three ways to get started](Setup-preview.png)
 
-**Source preview** · Apple silicon · macOS 14+ · Unofficial
+**Open-source preview** · Apple silicon · macOS 14+ · [MIT license](LICENSE) · Unofficial
 
 [Download source](https://github.com/bggprogramming/ArcLook-Mac/archive/refs/heads/main.zip) · [Setup guide](#install) · [Security and privacy](#privacy) · [Test results](RELEASE.md)
 
@@ -34,13 +34,14 @@ You can stop here. This path keeps the official app intact. [Arc’s migration g
 
 ## Install
 
-This preview ships as source. The setup app builds locally and has no Apple notarization. If macOS blocks a download, leave the security settings in place.
+You build Setup on your Mac with Apple’s Command Line Tools. You don’t need an Apple Developer account. Building and opening Setup leaves Dia unchanged. Only install the sidebar after reading the [security warning](#start-here).
 
-1. [Download the ZIP](https://github.com/bggprogramming/ArcLook-Mac/archive/refs/heads/main.zip), unzip it and review the project. Open **Start.command** to build the setup window. If Apple’s Command Line Tools are missing, finish installing them and reopen the launcher. You can also run `bash Start.command` from the reviewed project directory.
-2. Select **Review optional ArcLook changes** or **Set up the sidebar**. Finish any import, make a private backup of your Dia profile and quit Dia with **⌘Q**.
-3. Optionally match your Arc space colors and icons. Keep space names unique and consistent. The three color dots in the illustration are only a preview.
-4. Review the security changes. Choose **Install ArcLook** if you accept them. Setup checks prerequisites, creates a recovery point, builds six features and verifies their registration. It leaves your default browser and original Arc app alone.
-5. Choose **Open Dia**. Try **⌘T** and type **@**. Check **Settings → Patches → Local Tweaks** and **Settings → Tabs → Add new tabs to the top** if needed.
+1. [Download the source ZIP](https://github.com/bggprogramming/ArcLook-Mac/archive/refs/heads/main.zip), unzip it and review the project.
+2. Open **Start.command** in the extracted folder. You can also open Terminal in that folder and run `bash Start.command`. If prompted, install Apple’s Command Line Tools and run the launcher again. The first build can take a few minutes. If macOS blocks a download, leave its security settings in place.
+3. Select **Review optional ArcLook changes** or **Set up the sidebar**. Finish any import, make a private backup of your Dia profile and quit Dia with **⌘Q**.
+4. Optionally match your Arc space colors and icons. Keep space names unique and consistent. The three color dots in the illustration are only a preview.
+5. Review the security changes. Choose **Install ArcLook** if you accept them. Setup checks prerequisites, creates a recovery point, builds six features and verifies their registration. It leaves your default browser and original Arc app alone.
+6. Choose **Open Dia**. Try **⌘T** and type **@**. Check **Settings → Patches → Local Tweaks** and **Settings → Tabs → Add new tabs to the top** if needed.
 
 ### What gets installed
 
@@ -134,8 +135,10 @@ python3 arcbridge.py --archive --export "$HOME/Arc-Archive"
 
 ## Privacy
 
+- Open Incognito with **⇧⌘N**. Private windows use Dia’s own address field, sidebar and shortcuts. ArcLook keeps its Library and command bar in regular windows and excludes private tabs from tab search and undo.
 - ArcLook keeps suggestions local as you type. Pressing Return on a normal search still sends it to your configured engine. The default fallback is Google. Dia itself and installed extensions have their own network behavior.
 - The command bar reads local tabs, bookmarks, search preferences, history and favicons. History and bookmarks use Dia’s last-used profile. Open tabs can span windows with space switchers, so check before screen sharing.
+- The command bar and sidebar share site icons. ArcLook keeps native sidebar icons and fills gaps with saved artwork from Dia and Arc. A colored initial appears while an icon loads or when none is saved. Lookups use only the site origin and make no network requests.
 - Library reads local download records. Screenshot folders and Spotlight screenshot queries are opt-in. Disabling the toggle stops the watchers and clears the thumbnail cache.
 - Neither recovery nor installation needs a copy of your passwords. Never share Keychain prompts, cookies, full URLs, local exports or browser databases.
 
@@ -165,6 +168,6 @@ Known limits include undo for folder edits, visibility of the active tab in a co
 
 ## Development and licenses
 
-Graham Goodhart develops the Mac setup app, local tab search, and offline recovery tools.
+ArcLook is available under the [MIT license](LICENSE). Graham Goodhart develops the Mac setup app, local tab search, and offline recovery tools.
 
-Command sources adapt [DayPatch](https://github.com/ejthbit/daypatch) under its [MIT license](LICENSE-DayPatch.txt). Arrow and magnifier shapes credit [Feather](https://github.com/feathericons/feather) under its [MIT license](LICENSE-Feather.txt). DiaTweaks is a separate project. Arc and its icon belong to The Browser Company. The DayPatch notice applies to that contribution. No repository-wide license has been selected for this source preview.
+Command sources adapt [DayPatch](https://github.com/ejthbit/daypatch) under its [MIT license](LICENSE-DayPatch.txt). Arrow and magnifier shapes credit [Feather](https://github.com/feathericons/feather) under its [MIT license](LICENSE-Feather.txt). Keep both third-party notices with copies of the code. DiaTweaks is a separate project. The ArcLook license covers neither the browsers nor their branding.

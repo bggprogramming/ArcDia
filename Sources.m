@@ -1,6 +1,7 @@
 // From DayPatch (github.com/ejthbit/daypatch, MIT License, see LICENSE-DayPatch.txt), adapted for ArcLook.
 #import "Sources.h"
 #import "Library.h"
+#import <ImageIO/ImageIO.h>
 #import <arpa/inet.h>
 #include <dlfcn.h>
 #include <sqlite3.h>
@@ -111,7 +112,7 @@ static void ArcRememberPages(void) {
     for (id page in ArcVisiblePages) {
         NSView *view = DPValueForKey(page, @"nativeView");
         NSWindow *window = view.window;
-        if (!window.identifier || ArcShownPage(window) != page) continue;
+        if (!ArcSwitcher(window) || !window.identifier || ArcShownPage(window) != page) continue;
         id tab = DPValueForKey(ArcScriptWindow(window), @"activeTab");
         NSString *key = DPValueForKey(tab, @"tabId");
         NSString *url = ArcURLString(DPValueForKey(page, @"url"));
@@ -137,8 +138,18 @@ NSArray *ArcRefreshWindows(void) {
     if (ArcReadingWindows) return ArcWindows;
     ArcReadingWindows = YES;
     ArcSnapshotDirty = NO;
-    id windows = DPValueForKey(NSApp, @"appleScriptWindows");
-    ArcWindows = [windows isKindOfClass:NSArray.class] ? [windows copy] : nil;
+    // The app-level scripting property can include private windows. Filter
+    // by window identity before retaining a snapshot or touching tab data.
+    NSMutableSet *allowed = [NSMutableSet set];
+    for (NSWindow *window in NSApp.windows)
+        if (ArcSwitcher(window) && window.identifier.length) [allowed addObject:window.identifier];
+    id windows = allowed.count ? DPValueForKey(NSApp, @"appleScriptWindows") : @[];
+    NSMutableArray *regular = [NSMutableArray new];
+    for (id script in [windows isKindOfClass:NSArray.class] ? windows : nil) {
+        NSString *identifier = DPValueForKey(script, @"windowId");
+        if (identifier && [allowed containsObject:identifier]) [regular addObject:script];
+    }
+    ArcWindows = [windows isKindOfClass:NSArray.class] ? regular.copy : nil;
     ArcRememberPages();
     ArcReadingWindows = NO;
     return ArcWindows;
@@ -171,9 +182,10 @@ static void ArcObservePage(id self, SEL _cmd, NSInteger visibility) {
     DPCallOriginal(ArcObservePage, self, visibility);
     if (!NSThread.isMainThread) return;
     if (visibility != 2) { [ArcVisiblePages removeObject:self]; return; }
+    NSWindow *window = [DPValueForKey(self, @"nativeView") window];
+    if (!ArcSwitcher(window)) { [ArcVisiblePages removeObject:self]; return; }
     if ([ArcVisiblePages containsObject:self]) return;
     [ArcVisiblePages addObject:self];
-    NSWindow *window = [DPValueForKey(self, @"nativeView") window];
     if (window && ArcShownPage(window) == self && ArcSelectKnownPage(window, self, ArcSpaceName(window))) return;
     if (window) [ArcSelections removeObjectForKey:window];
     ArcTabsChanged();
@@ -201,15 +213,16 @@ static id ArcWindowNamed(NSString *wid) {
 }
 
 id ArcScriptWindow(NSWindow *window) {
-    return ArcWindowNamed(window.identifier);
+    return ArcSwitcher(window) ? ArcWindowNamed(window.identifier) : nil;
 }
 
 id TweakActiveTabForWindow(NSWindow *window) {
+    if (!ArcSwitcher(window)) return nil;
     return [ArcSelections objectForKey:window] ?: DPValueForKey(ArcScriptWindow(window), @"activeTab");
 }
 
 NSString *ArcDisplayedURL(NSWindow *window) {
-    if (!window) return nil;
+    if (!ArcSwitcher(window)) return nil;
     return ArcURLString(DPValueForKey(ArcShownPage(window), @"url")) ?: ArcURLString(DPValueForKey(TweakActiveTabForWindow(window), @"URL"));
 }
 
@@ -221,7 +234,7 @@ void ArcAddressChanged(NSWindow *window, NSString *url) {
 
 // Recheck the target for actions that affect the current page.
 NSString *TweakURLForWindow(NSWindow *window) {
-    if (!window.identifier) return nil;
+    if (!ArcSwitcher(window) || !window.identifier) return nil;
     ArcRefreshWindows();
     return ArcURLString(DPValueForKey(TweakActiveTabForWindow(window), @"URL"));
 }
@@ -265,6 +278,7 @@ NSString *TweakResolveInput(NSString *input) {
 }
 
 void TweakNavigateWindow(NSWindow *window, NSString *url) {
+    if (!ArcSwitcher(window)) return;
     ArcRefreshWindows();
     id tab = TweakActiveTabForWindow(window);
     if (!url.length || !tab) return;
@@ -288,7 +302,7 @@ static NSString *selfApp(void) {
 
 // Dia's scripting interface, called in-process (AppleEvents to self need no permission).
 void TweakOpenInNewTab(NSWindow *window, NSString *url) {
-    if (!window.identifier || !url.length) return;
+    if (!ArcSwitcher(window) || !window.identifier || !url.length) return;
     // Call the same scripting factory as DiaTweaks directly, without
     // compiling and dispatching an AppleScript for each Return.
     id scripted = ArcScriptWindow(window);
@@ -310,7 +324,7 @@ void TweakOpenInNewTab(NSWindow *window, NSString *url) {
 }
 
 void ArcCloseTab(NSWindow *window, NSString *tabID) {
-    if (!window.identifier || !tabID.length) return;
+    if (!ArcSwitcher(window) || !window.identifier || !tabID.length) return;
     id tab = ArcScriptTab(window.identifier, tabID);
     if ([tab respondsToSelector:@selector(close:)]) {
         [tab performSelector:@selector(close:) withObject:nil];
@@ -377,6 +391,10 @@ enum { ArcArchetype, ArcURLScore, ArcURLPosition, ArcURLShare, ArcTitleScore, Ar
 }
 @end
 @implementation TweakItem
+- (BOOL)usesSiteIcon {
+    return self.kind == TweakItemURL || self.kind == TweakItemTab ||
+        self.kind == TweakItemHistory || self.kind == TweakItemBookmark;
+}
 @end
 
 // The last-used profile's folder (Local State → profile.last_used), else Default.
@@ -582,6 +600,15 @@ NSString *TweakShortcutString(NSMenuItem *item) {
 // Pages a person would go back to: not searches, and not one-off addresses with parameters.
 static NSString *const ArcPlainPages = @"hidden = 0 AND url LIKE 'http%' AND url NOT LIKE '%?%' AND title <> ''";
 
+static NSString *ArcIconOrigin(NSString *url);
+
+@interface ArcSiteIcons : NSObject
++ (instancetype)shared;
+- (instancetype)initWithLookup:(NSImage *(^)(NSString *origin))lookup;
+- (NSImage *)imageForOrigin:(NSString *)origin;
+- (void)loadOrigin:(NSString *)origin forOwner:(id)owner ready:(dispatch_block_t)ready;
+@end
+
 @implementation TweakCommandSources {
     NSArray<TweakItem *> *_commands;
     NSArray<TweakItem *> *_pages;
@@ -589,13 +616,12 @@ static NSString *const ArcPlainPages = @"hidden = 0 AND url LIKE 'http%' AND url
     NSArray<TweakItem *> *_bookmarks;
     NSString *_searchTemplate;
     NSString *_activeURL, *_hostWindowID;
-    dispatch_queue_t _queue, _iconQueue;
+    dispatch_queue_t _queue;
     _Atomic NSUInteger _generation;  // read on the history queue to skip superseded queries
-    NSCache<NSString *, id> *_icons;
+    ArcSiteIcons *_siteIcons;
     NSArray<TweakItem *> *_topSites;
     NSDictionary<NSString *, NSNumber *> *_engagement;  // Chromium's site engagement, by host
     NSArray<TweakItem *> *_frequent;
-    NSMutableSet<NSString *> *_loadingIcons;
     NSArray<NSString *> *_mostVisited;                  // used on _queue only
     NSString *_preferencesPath;
     NSDictionary *_preferencesStamp;
@@ -605,9 +631,7 @@ static NSString *const ArcPlainPages = @"hidden = 0 AND url LIKE 'http%' AND url
 - (instancetype)init {
     if ((self = [super init])) {
         _queue = dispatch_queue_create("arclook.history", DISPATCH_QUEUE_SERIAL);
-        _iconQueue = dispatch_queue_create("arclook.favicons", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
-        _icons = [NSCache new];
-        _loadingIcons = [NSMutableSet new];
+        _siteIcons = ArcSiteIcons.shared;
         NSData *data = [NSData dataWithContentsOfFile:[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/DiaPatches/arc-top-domains.json"]];
         NSMutableArray *sites = [NSMutableArray array];
         id domains = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
@@ -619,7 +643,7 @@ static NSString *const ArcPlainPages = @"hidden = 0 AND url LIKE 'http%' AND url
             it.title = site[@"siteName"];
             it.url = [@"https://" stringByAppendingString:site[@"domain"]];
             it.detail = it.url;
-            it.symbol = @"globe";
+            it.symbol = @"link";
             it.frecency = sites.count;  // its place in Arc's list
             [sites addObject:it];
         }
@@ -749,7 +773,7 @@ static NSString *const ArcPlainPages = @"hidden = 0 AND url LIKE 'http%' AND url
                 it.detail = it.spaceName.length ? [@"Switch to " stringByAppendingString:it.spaceName] : @"Switch to Tab";
                 it.tabId = [tab valueForKey:@"tabId"];
                 it.windowId = wid;
-                it.symbol = @"globe";
+                it.symbol = @"link";
                 it.frecency = 3.0;  // open tabs are usually what you're looking for
                 [out addObject:it];
             }
@@ -883,7 +907,7 @@ static NSString *likeEscape(NSString *s) {
         NSString *title = @((const char *)sqlite3_column_text(s, 1) ?: "");
         it.title = title.length ? title : it.url;
         it.detail = it.url;
-        it.symbol = @"globe";
+        it.symbol = @"link";
         double visits = sqlite3_column_int(s, 2), typed = sqlite3_column_int(s, 3);
         double age = MAX(0, (nowChrome - sqlite3_column_int64(s, 4)) / 1e6);
         // Log-scaled and uncapped, so a site visited thousands of times clearly outranks one visited dozens of times.
@@ -916,7 +940,7 @@ static NSString *likeEscape(NSString *s) {
     TweakItem *page = [TweakItem new];
     page.kind = TweakItemHistory;
     page.url = page.title = url;
-    page.symbol = @"globe";
+    page.symbol = @"link";
     for (TweakItem *tab in _tabs) if ([tab.tabId isEqual:self.activeTabID] && tab.title.length) page.title = tab.title;
     dispatch_async(_queue, ^{
         if (gen != self->_generation) return;
@@ -1201,7 +1225,7 @@ static NSArray *ArcScopedRows(NSArray<TweakItem *> *pool, NSArray *words, NSStri
             go.url = TweakResolveInput(text);
             go.title = text;
             go.detail = @"Open";
-            go.symbol = @"globe";
+            go.symbol = @"link";
             ArcReset(go, 100);
             go->relevance = 1200;
             [chromium addObject:go];
@@ -1347,55 +1371,274 @@ static NSArray *ArcScopedRows(NSArray<TweakItem *> *pool, NSArray *words, NSStri
 #pragma mark - Favicons
 
 - (NSImage *)faviconFor:(NSString *)url {
-    if (!url.length) return nil;
-    id cached = [_icons objectForKey:url];
-    return cached == NSNull.null ? nil : cached;
+    return [_siteIcons imageForOrigin:ArcIconOrigin(url)];
 }
 
-// Never open favicon databases from drawRect:. Only request visible rows.
 - (void)loadIconsFor:(NSArray<TweakItem *> *)items ready:(void (^)(void))ready {
-    NSMutableArray<NSString *> *urls = [NSMutableArray new];
     for (TweakItem *item in items) {
-        NSString *url = item.url;
-        if (!url.length || item.kind == TweakItemCommand || item.kind == TweakItemSearch || item.kind == TweakItemPage) continue;
-        if ([_icons objectForKey:url] || [_loadingIcons containsObject:url]) continue;
-        [_loadingIcons addObject:url];
-        [urls addObject:url];
+        if (!item.usesSiteIcon) continue;
+        [_siteIcons loadOrigin:ArcIconOrigin(item.url) forOwner:self ready:ready];
     }
-    if (!urls.count) return;
-    dispatch_async(_iconQueue, ^{
-        NSArray *files = iconFiles();
-        NSMutableDictionary *images = [NSMutableDictionary new];
-        for (NSString *url in urls) images[url] = [self iconDataFor:url files:files] ?: (id)NSNull.null;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            for (NSString *url in urls) {
-                NSData *png = images[url];
-                NSImage *image = [png isKindOfClass:NSData.class] ? [[NSImage alloc] initWithData:png] : nil;
-                [self->_icons setObject:image ?: (id)NSNull.null forKey:url];
-                [self->_loadingIcons removeObject:url];
-            }
-            ready();
-        });
-    });
-}
-
-- (NSData *)iconDataFor:(NSString *)url files:(NSArray *)files {
-    __block NSData *png = nil;
-    void (^take)(sqlite3_stmt *) = ^(sqlite3_stmt *s) {
-        if (sqlite3_column_bytes(s, 0)) png = [NSData dataWithBytes:sqlite3_column_blob(s, 0) length:sqlite3_column_bytes(s, 0)];
-    };
-    // This page first, then any page on the same site. Ranges rather than LIKE, so SQLite can use its index.
-    NSString *start = @"SELECT b.image_data FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id WHERE ";
-    NSString *exact = [start stringByAppendingString:@"m.page_url = ?1 AND length(b.image_data) > 0 ORDER BY b.width DESC LIMIT 1"];
-    NSString *near = [start stringByAppendingString:@"m.page_url >= ?1 AND m.page_url < ?2 AND length(b.image_data) > 0 ORDER BY m.page_url, b.width DESC LIMIT 1"];
-    for (NSString *file in files) if (!png) [self sqliteAt:file query:exact bind:@[ url ] row:take];
-    NSString *site = ArcSite(url);
-    for (NSString *host in site.length ? @[ site, [@"www." stringByAppendingString:site] ] : @[])
-        for (NSString *file in files) {
-            NSString *from = [NSString stringWithFormat:@"https://%@/", host], *to = [NSString stringWithFormat:@"https://%@0", host];
-            if (!png) [self sqliteAt:file query:near bind:@[ from, to ] row:take];
-        }
-    return png;
 }
 
 @end
+
+// Decode once at icon size. Transparent single-color marks (for example a
+// white logo on a light card) get a small contrasting backing in both themes.
+static NSImage *ArcDecodeSiteIcon(NSData *data) {
+    if (!data.length) return nil;
+    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+    if (!source) return nil;
+    NSDictionary *options = @{(id)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+                              (id)kCGImageSourceThumbnailMaxPixelSize:@48,
+                              (id)kCGImageSourceShouldCacheImmediately:@YES};
+    CGImageRef thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    if (!thumb) return nil;
+    CGFloat w = CGImageGetWidth(thumb), h = CGImageGetHeight(thumb);
+    unsigned char pixels[16 * 16 * 4] = {0};
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(pixels, 16, 16, 8, 16 * 4, rgb, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(rgb);
+    if (!ctx) { CGImageRelease(thumb); return nil; }
+    CGContextDrawImage(ctx, CGRectMake(0,0,16,16), thumb);
+    CGContextRelease(ctx);
+    int solid = 0, white = 0, black = 0;
+    for (int i = 0; i < sizeof(pixels); i += 4) {
+        int a = pixels[i+3];
+        if (a < 64) continue;
+        solid++;
+        if (MIN(MIN(pixels[i],pixels[i+1]),pixels[i+2]) > a * 0.80) white++;
+        if (MAX(MAX(pixels[i],pixels[i+1]),pixels[i+2]) < a * 0.24) black++;
+    }
+    NSImage *mark = [[NSImage alloc] initWithCGImage:thumb size:NSZeroSize];
+    CGImageRelease(thumb);
+    if (!solid) return nil;
+    BOOL plate = solid < 245 && MAX(white, black) > solid * 0.93;
+    CGFloat scale = (plate ? 13 : 16) / MAX(w,h);
+    NSRect box = NSMakeRect(8 - w*scale/2, 8 - h*scale/2, w*scale, h*scale);
+    return [NSImage imageWithSize:NSMakeSize(16,16) flipped:NO drawingHandler:^BOOL(NSRect r) {
+        if (plate) {
+            [[NSColor colorWithWhite:white > black ? 0.16 : 0.98 alpha:1] setFill];
+            [[NSBezierPath bezierPathWithRoundedRect:r xRadius:4 yRadius:4] fill];
+        }
+        [mark drawInRect:box fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+        return YES;
+    }];
+}
+
+static NSImage *ArcSavedIcon(NSString *url, NSArray *files) {
+    __block NSImage *art = nil;
+    void (^take)(sqlite3_stmt *) = ^(sqlite3_stmt *s) {
+        int length = sqlite3_column_bytes(s, 0);
+        if (!art && length > 0 && length <= 1024 * 1024)
+            art = ArcDecodeSiteIcon([NSData dataWithBytes:sqlite3_column_blob(s, 0) length:length]);
+    };
+    // This page first, then any page on the same site. Ranges rather than LIKE, so SQLite can use its index.
+    NSString *start = @"SELECT b.image_data FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id WHERE ";
+    NSString *exact = [start stringByAppendingString:@"m.page_url = ?1 AND length(b.image_data) > 0 ORDER BY b.width DESC LIMIT 4"];
+    NSString *near = [start stringByAppendingString:@"m.page_url >= ?1 AND m.page_url < ?2 AND length(b.image_data) > 0 ORDER BY m.page_url, b.width DESC LIMIT 4"];
+    for (NSString *file in files) if (!art) ArcReadDatabase(file, exact, @[url], NO, take);
+    NSURL *page = [NSURL URLWithString:url];
+    if (art || !page.host.length || ![@[@"https", @"http"] containsObject:page.scheme.lowercaseString]) return art;
+    NSString *site = ArcSite(url);
+    NSArray *hosts = [site containsString:@":"] || ![site containsString:@"."] ? @[page.host] :
+        @[page.host, [site isEqual:page.host.lowercaseString] ? [@"www." stringByAppendingString:site] : site];
+    for (NSString *host in hosts) {
+        NSURLComponents *origin = [NSURLComponents new];
+        origin.scheme = page.scheme;
+        origin.host = host;
+        origin.port = page.port;
+        NSString *base = origin.string;
+        if (!base.length) continue;
+        NSString *from = [base stringByAppendingString:@"/"], *to = [base stringByAppendingString:@"0"];
+        for (NSString *file in files) {
+            ArcReadDatabase(file, near, @[from, to], NO, take);
+            if (art) return art;
+        }
+    }
+    return art;
+}
+
+#pragma mark - Sidebar site icons
+
+// A row can be reused or navigated while the cache is loading. Invalidate
+// layout when ready, then resolve the current row again before drawing.
+extern id DPViewModelDelegate(NSView *) __attribute__((weak_import));
+static char ArcSiteKey;
+
+static NSString *ArcIconOrigin(NSString *url) {
+    if (!url.length) return nil;
+    NSURLComponents *c = [NSURLComponents componentsWithString:url];
+    if (!c.host.length || ![@[@"https", @"http"] containsObject:c.scheme.lowercaseString]) return nil;
+    c.scheme = c.scheme.lowercaseString;
+    c.host = c.host.lowercaseString;
+    c.user = nil; c.password = nil; c.query = nil; c.fragment = nil;
+    c.path = @"/";
+    return c.string;
+}
+
+static NSString *ArcRowOrigin(NSView *content) {
+    NSWindow *window = content.window;
+    if (!ArcSidebar.on || !ArcSwitcher(window) || !window.identifier.length) return nil;
+    id owner = DPViewModelDelegate ? DPViewModelDelegate(content) : nil;
+    if (!owner) owner = DPSwiftValue(DPSwiftValue(content, @"viewModel"), @"delegate");
+    NSString *url = ArcURLString(DPSwiftValue(owner, @"webContentURL"));
+    if (!url.length) {
+        NSString *tabID = DPUUIDsIn([DPSwiftValue(owner, @"tabID") description].uppercaseString).firstObject;
+        if (tabID) url = ArcURLString(DPValueForKey(ArcScriptTab(window.identifier, tabID), @"URL"));
+    }
+    return ArcIconOrigin(url);
+}
+
+static NSImage *ArcSiteLetter(NSString *origin) {
+    NSString *host = ArcSite(origin);
+    if (!host.length) return nil;
+    NSString *letter = [[host substringWithRange:[host rangeOfComposedCharacterSequenceAtIndex:0]] uppercaseString];
+    NSUInteger seed = 0;
+    for (NSUInteger i = 0; i < host.length; ++i) seed = seed * 31 + [host characterAtIndex:i];
+    NSColor *tint = [NSColor colorWithHue:(seed % 360) / 360.0 saturation:0.58 brightness:0.64 alpha:1];
+    return [NSImage imageWithSize:NSMakeSize(16, 16) flipped:NO drawingHandler:^BOOL(NSRect r) {
+        [tint setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:r xRadius:4 yRadius:4] fill];
+        NSFont *font = [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold];
+        NSDictionary *style = @{NSFontAttributeName:font, NSForegroundColorAttributeName:NSColor.whiteColor};
+        CGFloat w = [letter sizeWithAttributes:style].width;
+        [letter drawAtPoint:NSMakePoint((16 - w) / 2, 8 - font.ascender + font.capHeight / 2) withAttributes:style];
+        return YES;
+    }];
+}
+
+static NSImage *ArcLookupSiteIcon(NSString *origin, NSBundle *browser) {
+    NSImage *art = ArcSavedIcon(origin, iconFiles());
+    // Dia's sign-in page often has no favicon of its own.
+    if (!art && [origin isEqual:@"https://auth.diabrowser.com/"] &&
+        [browser.bundleIdentifier isEqual:@"company.thebrowser.dia"]) {
+        NSString *path = [browser pathForResource:@"AppIcon" ofType:@"icns"];
+        if (path) art = ArcDecodeSiteIcon([NSData dataWithContentsOfFile:path]);
+    }
+    return art;
+}
+
+// Main-thread cache. The first paint always has artwork. Only background
+// workers open the on-disk caches and they receive an origin, never a tab URL.
+@interface ArcSiteIcon : NSObject
+@property (strong) NSImage *image;
+@property NSTimeInterval retryAfter;
+@end
+@implementation ArcSiteIcon
+@end
+
+@implementation ArcSiteIcons {
+    NSCache<NSString *, ArcSiteIcon *> *_icons;
+    NSMutableDictionary<NSString *, NSMapTable<id, dispatch_block_t> *> *_pending;
+    dispatch_queue_t _queue;
+    NSImage *(^_lookup)(NSString *);
+}
+
++ (instancetype)shared {
+    static ArcSiteIcons *shared;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        shared = [[ArcSiteIcons alloc] initWithLookup:^NSImage *(NSString *origin) {
+            return ArcLookupSiteIcon(origin, NSBundle.mainBundle);
+        }];
+    });
+    return shared;
+}
+
+- (instancetype)initWithLookup:(NSImage *(^)(NSString *))lookup {
+    if ((self = [super init])) {
+        _icons = [NSCache new];
+        _icons.countLimit = 512;
+        _pending = [NSMutableDictionary new];
+        _lookup = [lookup copy];
+        _queue = dispatch_queue_create("arclook.site-icons", DISPATCH_QUEUE_SERIAL);
+    }
+    return self;
+}
+
+- (ArcSiteIcon *)entry:(NSString *)origin {
+    if (!origin.length) return nil;
+    ArcSiteIcon *entry = [_icons objectForKey:origin];
+    if (!entry) {
+        entry = [ArcSiteIcon new];
+        entry.image = ArcSiteLetter(origin);
+        [_icons setObject:entry forKey:origin];
+    }
+    return entry;
+}
+
+- (NSImage *)imageForOrigin:(NSString *)origin {
+    return [self entry:origin].image;
+}
+
+- (void)loadOrigin:(NSString *)origin forOwner:(id)owner ready:(dispatch_block_t)ready {
+    ArcSiteIcon *entry = [self entry:origin];
+    if (!entry || !owner || entry.retryAfter > NSProcessInfo.processInfo.systemUptime) return;
+    // One outstanding request per site. A new query or layout from the same
+    // view replaces its callback without dropping other waiting views.
+    NSMapTable *waiting = _pending[origin];
+    if (waiting) {
+        [waiting setObject:[ready copy] forKey:owner];
+        return;
+    }
+    waiting = _pending[origin] = [NSMapTable weakToStrongObjectsMapTable];
+    [waiting setObject:[ready copy] forKey:owner];
+    dispatch_async(_queue, ^{
+        NSImage *art = self->_lookup(origin);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (art) entry.image = art;
+            // Let a newly visited or temporarily unavailable site recover.
+            entry.retryAfter = NSProcessInfo.processInfo.systemUptime + (art ? 3600 : 30);
+            [self->_icons setObject:entry forKey:origin];
+            [self->_pending removeObjectForKey:origin];
+            for (dispatch_block_t block in waiting.objectEnumerator.allObjects) block();
+        });
+    });
+}
+@end
+
+static NSImage *ArcSiteImage(NSString *origin, NSView *row) {
+    __weak NSView *weakRow = row;
+    [ArcSiteIcons.shared loadOrigin:origin forOwner:row ready:^{
+        NSView *view = weakRow;
+        if (ArcSidebar.on && view.window) view.needsLayout = YES;
+    }];
+    return [ArcSiteIcons.shared imageForOrigin:origin];
+}
+
+static BOOL ArcIsGlobe(NSImage *image) {
+    if (!image.isTemplate) return NO;
+    static NSString *spoken;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ spoken = [NSImage imageWithSystemSymbolName:@"globe" accessibilityDescription:nil].accessibilityDescription; });
+    return (spoken.length && [image.accessibilityDescription isEqual:spoken]) ||
+        [image.name.lowercaseString isEqual:@"globe"] || [image.description containsString:@"symbol = globe>"];
+}
+
+static void ArcReplaceGlobe(NSImageView *view, NSImage *art) {
+    NSImage *original = DPDiaValue(view, &ArcSiteKey, view.image);
+    if (!ArcIsGlobe(original)) art = nil;
+    if (art) DPOverride(view, &ArcSiteKey, original, art);
+    else DPSet(view, &ArcSiteKey, nil);
+    NSImage *target = art ?: original;
+    if (view.image != target && DPMayAdjust(view)) view.image = target;
+}
+
+void ArcStyleSiteIcon(NSView *content) {
+    NSImageView *view = (NSImageView *)DPFindView(content, ^BOOL(NSView *v) {
+        return [v isKindOfClass:NSImageView.class] &&
+            (DPGet(v, &ArcSiteKey) || (!v.hiddenOrHasHiddenAncestor && ArcIsGlobe([(NSImageView *)v image])));
+    });
+    if (!view) return;
+    NSString *origin = nil;
+    if (ArcSidebar.on && !view.hiddenOrHasHiddenAncestor && ArcIsGlobe(DPDiaValue(view, &ArcSiteKey, view.image))) {
+        NSView *tab = content.superview;
+        while (tab && !DPIsKind(tab, DPDiaTabView)) tab = tab.superview;
+        // A split has its own composite icon and may expose only one URL.
+        if (tab && !DPFindView(tab, ^BOOL(NSView *v) { return v != content && DPIsKind(v, DPDiaTabContentView); }))
+            origin = ArcRowOrigin(content);
+    }
+    ArcReplaceGlobe(view, origin ? ArcSiteImage(origin, content) : nil);
+}

@@ -267,7 +267,7 @@ static NSButton *ArcLibraryAction(NSString *name, NSString *tip, id target, SEL 
     if (!self.shelf && !self.menuOpen && [self inside:self] && NSApp.active && ArcHasLibrary(self.window)) [self show:NO];
 }
 - (void)send {
-    if (!ArcHasLibrary(self.window)) { ArcPerformMenuItem(@"Show History…"); return; }
+    if (!ArcHasLibrary(self.window)) return;
     if (self.expanded) [self dismiss]; else [self show:YES];
 }
 - (void)downloads {
@@ -275,6 +275,7 @@ static NSButton *ArcLibraryAction(NSString *name, NSString *tip, id target, SEL 
     TweakOpenInNewTab(self.window, @"chrome://downloads/");
 }
 - (NSMenu *)menuForEvent:(NSEvent *)event {
+    if (!ArcHasLibrary(self.window)) return nil;
     [self dismiss];
     NSMenu *menu = [NSMenu new];
     [menu addItem:DPMenuItem(@"Downloads", ^{ [self downloads]; })];
