@@ -10,11 +10,15 @@ bash Start.command --build-only
 bash Companion/test.sh
 ```
 
-The Swift tests use sample tabs without connecting to Dia. They cover lookup, host and profile matches, URL handling, view rendering at two widths and message encoding.
+The Swift tests use sample tabs without connecting to Dia. They exercise registration and release of both shortcuts, dispatch command events inside the test process, and check the empty and URL-prefilled search modes, Return, arrows, Escape, host and profile matches, URL handling, rendering at two widths and message encoding.
+
+A live test navigated a temporary local tab to a second URL without changing its ID. It rejected a different tab ID and a file URL. Closing the test tab left the original IDs and selection intact. Dia’s View menu has Auto-Hide Tabs, which controls tabs, and no separate command for hiding the navigation bar. The sidebar now starts with favorites.
 
 Live checks on the development Mac included connecting a regular window, reading favorites and pins, opening **New Tab**, seeing site icons, switching to a matching tab with Return and returning to the original tab. Opening a local test page and closing only that new tab left the original tab IDs and selection unchanged. Requests with a mismatched window ID or a stale tab ID were rejected.
 
-For a manual check, try ⌘T, Escape, the compact address field, resizing and switching windows. Quit ArcLook and verify that the native sidebar and shortcuts are available. Recheck **Settings → Advanced → Automatically update Dia**. Full screen, private windows, multiple displays, a clean second Mac and future Dia versions are unverified.
+The installed companion showed the current URL through the magnifying glass and an empty panel through **New Tab**. Escape dismissed each. Directly sending a key to Dia opened Dia’s own prompt. App-targeted input does not demonstrate system shortcut routing.
+
+For a manual check with a regular web page in front, verify ⌘T starts empty and ⌘L selects the URL in the same panel. Try Escape, repeat each shortcut, resize and switch windows. Quit ArcLook and verify that the native sidebar and shortcuts are available. Recheck **Settings → Advanced → Automatically update Dia**. Full screen, private windows, multiple displays, a clean second Mac and future Dia versions are unverified.
 
 ## Earlier native appearance checks
 

@@ -1,6 +1,23 @@
 import AppKit
+import Carbon.HIToolbox
 
 @main struct Checks {
+  // Route a command only to this test process. There is no system key injection.
+  static func send(_ mode: BarMode) -> OSStatus {
+    var event: EventRef?
+    guard
+      CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &event)
+        == noErr,
+      let event
+    else { fatalError("Could not create test event") }
+    defer { ReleaseEvent(event) }
+    var id = EventHotKeyID(signature: Shortcuts.signature, id: mode.rawValue)
+    precondition(
+      SetEventParameter(
+        event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+        MemoryLayout<EventHotKeyID>.size, &id) == noErr)
+    return SendEventToEventTarget(event, GetApplicationEventTarget())
+  }
   static func main() {
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
@@ -105,6 +122,59 @@ import AppKit
     bar.go = { target = $0 }
     bar.performSelection()
     assert(target == "another test query")
+    assert(targetURL("javascript:alert(0)") == nil)
+    assert(targetURL("data:text/plain,test") == nil)
+    assert(targetURL("file:/Users/example") == nil)
+    assert(targetURL("localhost:8000/test")?.1 == true)
+    assert(
+      side.hit.contains {
+        if case .show(.location) = $0.1 { return true }
+        return false
+      })
+    assert(
+      side.hit.contains {
+        if case .show(.newTab) = $0.1 { return true }
+        return false
+      })
+    let keys = Shortcuts()
+    var calls = [BarMode]()
+    keys.invoke = { mode in
+      calls.append(mode)
+      bar.prepare(mode, snapshot: sampleWindow)
+    }
+    keys.update([.location, .newTab])
+    assert(keys.registered(.newTab) && keys.registered(.location))
+    let openTab = send(.newTab)
+    let tabValue = bar.query
+    let editAddress = send(.location)
+    let editValue = bar.query
+    keys.update([.newTab])
+    assert(!keys.registered(.location) && keys.registered(.newTab))
+    _ = send(.location)
+    keys.update([])
+    _ = send(.newTab)
+    assert(!keys.registered(.location) && !keys.registered(.newTab))
+    assert(openTab == noErr && editAddress == noErr && calls == [.newTab, .location])
+    assert(tabValue.isEmpty && editValue == sites[8].address && bar.editing?.id == "8")
+    bar.frame.size.height = bar.fullHeight
+    render(bar, "location")
+    bar.field.stringValue = "x.com"
+    bar.refresh()
+    assert(bar.selection == bar.items.count && !bar.items.isEmpty)
+    bar.performSelection()
+    assert(target == "x.com")
+    var cancelled = false
+    bar.cancel = { cancelled = true }
+    let editor = NSTextView()
+    for cmd in [
+      #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertNewline(_:)),
+      #selector(NSResponder.cancelOperation(_:)),
+    ] {
+      assert(bar.control(bar.field, textView: editor, doCommandBy: cmd))
+    }
+    assert(target == bar.items[0].id && cancelled)
+    bar.clear()
+    assert(bar.editing == nil && bar.field.stringValue.isEmpty && bar.snap.tabs.isEmpty)
     side.frame.size = NSSize(width: 185, height: 394)
     side.styles.spaces["Work"]?.palette = Palette(
       stops: [rgb(0x25253a), rgb(0x22302c)], accent: rgb(0x8dbabc), selected: rgb(0x37445a),
@@ -115,7 +185,7 @@ import AppKit
     let decoded = try! JSONDecoder().decode(Snapshot.self, from: data)
     assert(decoded == sampleWindow)
     print(
-      "Sidebar, compact layout, keyboard query, host matching, profiles, URL validation and transport passed"
+      "Sidebar, both shortcut handlers, tab and address modes, URL validation and transport passed"
     )
   }
 }

@@ -13,7 +13,7 @@ app="$scratch/ArcLook.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/"
 osacompile -o "$app/Contents/Resources/Dia.scpt" Dia.applescript
-xcrun swiftc -target arm64-apple-macosx14.0 -module-cache-path "${SWIFT_MODULE_CACHE_PATH:-$scratch/modules}" -O Bridge.swift Palette.swift Views.swift Controller.swift main.swift -o "$app/Contents/MacOS/ArcLook"
+xcrun swiftc -target arm64-apple-macosx14.0 -module-cache-path "${SWIFT_MODULE_CACHE_PATH:-$scratch/modules}" -O Bridge.swift Palette.swift Views.swift Shortcuts.swift Controller.swift main.swift -o "$app/Contents/MacOS/ArcLook"
 codesign --force --sign - --options runtime --entitlements ArcLook.entitlements "$app"
 codesign --verify --strict "$app"
 mv -n "$app" "$out/ArcLook.app"

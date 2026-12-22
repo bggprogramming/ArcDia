@@ -9,14 +9,16 @@
 
 ## Controls
 
-- **⌘T** or **New Tab** opens the search panel. Type a title, site or profile name. Use ↑ and ↓, then Return. Escape dismisses it. The bottom row opens a URL or searches Google. **⌘Return** chooses that action directly.
-- Click the current domain for a compact address field. Hover over it for the copy-link button. **⌘L** goes to Dia’s own address bar. Use Dia’s toolbar to verify the current site and connection.
+- **⌘T** or **New Tab** opens a blank command bar. Type a title, site or profile to switch tabs. Select the last row to open a website or Google search in a new tab.
+- **⌘L** or the magnifying glass beside the profile selects the current web address in the same command bar. Copy with **⌘C** or type a new address or search and press Return to navigate the current tab. The link icon copies the current URL.
+- Use ↑ and ↓ to pick a result. **⌘Return** submits the address or search directly. Escape or the same shortcut again closes the panel.
+- Dia’s toolbar stays visible for site identity, connection details and permissions. There is no duplicate address field in ArcLook’s sidebar.
 - Click a favorite, pin, folder or tab. Hover an ordinary tab for its close button. The dots along the bottom switch profiles. Use Dia itself to rearrange tabs and edit pins.
-- ArcLook floats over one window and hides when you leave it. To change windows or reconnect after restarting Dia, use the sidebar icon in the Mac menu bar → **Connect front Dia window**. The same menu can return ⌘T to Dia.
+- ArcLook floats over one window and hides when you leave it. To change windows or reconnect after restarting Dia, use the sidebar icon in the Mac menu bar → **Connect front Dia window**. The same menu can give ⌘T or ⌘L back to Dia individually. Shortcuts apply while the connected window is in front.
 
 ## Privacy and limits
 
-The companion uses Dia’s AppleScript interface. macOS Automation grants control of Dia. ArcLook requests tab titles, addresses and profile names, switches tabs and profiles, and opens or closes tabs. Search includes profiles in the connected window. Use a regular window only. ArcLook cannot reliably identify private windows.
+The companion uses Dia’s AppleScript interface. macOS Automation grants control of Dia. ArcLook requests tab titles, addresses and profile names, switches tabs and profiles, navigates the selected tab, and opens or closes tabs. Search includes profiles in the connected window. Use a regular window only. ArcLook cannot reliably identify private windows.
 
 The optional local artwork setting reads Arc’s **StorableSidebar.json** for gradients and pinned folder paths, and looks for icons in Dia’s local **Favicons** databases across profiles. Matching uses space names and pinned URLs. Missing icons get a colored initial. Disable this option at launch to skip those reads.
 
@@ -28,7 +30,7 @@ This is a recreation. Dia’s native window frame, toolbar and security indicato
 
 1. Read the source and run `bash Start.command --check`. If checks fail, explain the failure. Keep the official app, its updater and macOS protections intact. Use the recovery section below for an old patch.
 2. Check the sidebar settings above. Preserve existing profiles, open tabs, colors and privacy settings. Do not import data or install a login item. Confirm **Automatically update Dia** in **Settings → Advanced**.
-3. Run `bash Start.command` once. Give the user the path to the built app. Leave the connection options and system prompt to them. Verify **New Tab** opens search after connection. Keep personal tab titles and URLs out of reports.
+3. Run `bash Start.command` once. Give the user the path to the built app. Leave the connection options and system prompt to them. Verify **⌘T** opens an empty panel and **⌘L** selects the current web address. Press Escape after each check. Keep personal tab titles and URLs out of reports.
 
 ## Switch from the old version
 

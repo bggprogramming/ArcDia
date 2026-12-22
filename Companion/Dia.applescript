@@ -47,6 +47,12 @@ on run argv
             if name of p is not ptitle then return {"stale"}
             if op is "profile" then
                 focus p
+            else if op is "navigate" then
+                if cur is not pnum or token is "" then return {"stale"}
+                if not (destination starts with "https://" or destination starts with "http://") then return {"stale"}
+                set dest to active tab of w
+                if (id of dest) is not token or (id of window 1) is not wid then return {"stale"}
+                set URL of dest to destination
             else if op is "new" then
                 if cur is not pnum then return {"stale"}
                 if not (destination starts with "https://" or destination starts with "http://") then return {"stale"}

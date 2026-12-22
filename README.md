@@ -1,6 +1,6 @@
 # ArcLook
 
-An Arc-style sidebar and ⌘T search for [Dia on Mac](https://www.diabrowser.com/download). A separate menu bar app shows your live tabs, favorites and folders. Dia keeps its own toolbar, ⌘L and automatic updates.
+An Arc-style sidebar and command bar for [Dia on Mac](https://www.diabrowser.com/download). **⌘T** starts a new tab. **⌘L** selects the current URL. Dia keeps its toolbar and automatic updates. ArcLook adds no second address field to the sidebar.
 
 **Copy this into your coding agent**
 

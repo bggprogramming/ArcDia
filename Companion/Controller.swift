@@ -1,8 +1,6 @@
 import AppKit
-import Carbon.HIToolbox
 import Security
 
-private weak var hotkeyOwner: Controller?
 private let bundleID = "company.thebrowser.dia"
 func browser() -> NSRunningApplication? {
   let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
@@ -52,6 +50,21 @@ final class Popup: NSPanel {
   var leave: (() -> Void)?
   override var canBecomeKey: Bool { isSearch }
   override var canBecomeMain: Bool { false }
+  // A menu-bar app has no standard Edit menu to forward these keys.
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    guard isSearch, let editor = firstResponder as? NSTextView,
+      event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
+    else { return super.performKeyEquivalent(with: event) }
+    switch event.charactersIgnoringModifiers {
+    case "c": editor.copy(nil)
+    case "a": editor.selectAll(nil)
+    case "x": editor.cut(nil)
+    case "v": editor.pasteAsPlainText(nil)
+    case "z": editor.undoManager?.undo()
+    default: return super.performKeyEquivalent(with: event)
+    }
+    return true
+  }
   override func resignKey() {
     super.resignKey()
     if isSearch { leave?() }
@@ -80,13 +93,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
   lazy var rail = Popup(side, false)
   lazy var panel = Popup(bar, true)
   var status: NSStatusItem!
-  var hotKey: EventHotKeyRef?
+  let shortcuts = Shortcuts()
+  var waitingForKeys = false
+  var pendingMode: BarMode?
   var monitor: Timer?
   var binding: Plane?, pid: pid_t = 0, revision = 0
   var visible = false, reading = false, acting = false, fetchAll = false
   var nextRead = Date.distantPast, fullRead = Date.distantPast
   var width: CGFloat = UserDefaults.standard.double(forKey: "railWidth")
-  var allowHotKey = !UserDefaults.standard.bool(forKey: "useNativeNewTab")
 
   var state = "Connect to a regular Dia window"
   func applicationDidFinishLaunching(_ note: Notification) {
@@ -98,15 +112,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     status.button?.toolTip = "ArcLook"
     status.menu = NSMenu()
     status.menu?.delegate = self
-    hotkeyOwner = self
-    var type = EventTypeSpec(
-      eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-    InstallEventHandler(
-      GetApplicationEventTarget(),
-      { _, _, _ in
-        hotkeyOwner?.shortcut()
-        return noErr
-      }, 1, &type, nil, nil)
+    shortcuts.invoke = { [weak self] mode in self?.shortcut(mode) }
     side.art = art
     bar.art = art
     art.refresh = { [weak self] in
@@ -127,7 +133,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSSound.beep()
         return
       }
-      self.action("new", self.side.snap.profile, "", u)
+      if let tab = self.bar.editing {
+        self.action("navigate", tab.profile, tab.id, u)
+      } else {
+        self.action("new", self.bar.snap.profile, "", u)
+      }
     }
     bar.layoutPanel = { [weak self] in self?.positionSearch() }
     panel.leave = { [weak self] in self?.dismiss() }
@@ -148,7 +158,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let a = NSAlert()
     a.messageText = "Bring back the Arc sidebar"
     a.informativeText =
-      "Connect the front regular Dia window. ArcLook uses macOS Automation to read tab titles and URLs, switch tabs and profiles, and open or close tabs. It can match folders from your Arc sidebar and use saved site icons locally. Nothing patches Dia.\n\nKeep the native sidebar visible. Drag the right edge of ArcLook to fit. Use the menu bar sidebar icon to hide it or quit."
+      "Connect the front regular Dia window. ArcLook uses macOS Automation to read tab titles and URLs, switch tabs and profiles, and open or close tabs. It can match folders from your Arc sidebar and use saved site icons locally. Dia keeps its toolbar and updater. ⌘T starts a new tab and ⌘L edits the current address.\n\nKeep the native sidebar visible. Drag the right edge of ArcLook to fit. Use the menu bar sidebar icon to hide it or quit."
     a.addButton(withTitle: "Connect to Dia")
     a.addButton(withTitle: "Quit")
     let options = NSButton(
@@ -165,7 +175,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
       NSApp.terminate(nil)
     }
   }
-  func applicationWillTerminate(_ notification: Notification) { setKey(false) }
+  func applicationWillTerminate(_ notification: Notification) { shortcuts.update([]) }
   func menuNeedsUpdate(_ menu: NSMenu) {
     menu.removeAllItems()
     func entry(_ title: String, _ action: Selector? = nil) {
@@ -175,10 +185,20 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     entry("ArcLook  ·  " + state)
     menu.addItem(.separator())
-    if visible { entry("Search tabs", #selector(shortcut)) }
+    if visible {
+      entry("Search tabs", #selector(newTab))
+      entry("Edit current address", #selector(location))
+    }
     entry("Connect front Dia window", #selector(attach))
     if binding != nil { entry("Hide sidebar and disconnect", #selector(disconnect)) }
-    entry(allowHotKey ? "Give ⌘T back to Dia" : "Use ⌘T for ArcLook", #selector(toggleKey))
+    for mode in BarMode.allCases {
+      let option =
+        mode.enabled ? "Give " + mode.label + " back to Dia" : "Use " + mode.label + " for ArcLook"
+      entry(option, mode == .newTab ? #selector(toggleNewTab) : #selector(toggleLocation))
+      if visible && mode.enabled && !shortcuts.registered(mode) {
+        entry(mode.label + " unavailable")
+      }
+    }
     entry(
       art.useSaved ? "Turn off local artwork and folders" : "Use Arc folders and local site icons",
       #selector(toggleArt))
@@ -192,10 +212,19 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     position()
   }
   @objc func quit() { NSApp.terminate(nil) }
-  @objc func toggleKey() {
-    allowHotKey.toggle()
-    UserDefaults.standard.set(!allowHotKey, forKey: "useNativeNewTab")
-    setKey(visible && allowHotKey)
+  @objc func toggleNewTab() {
+    BarMode.newTab.toggle()
+    syncKeys()
+  }
+  @objc func toggleLocation() {
+    BarMode.location.toggle()
+    syncKeys()
+  }
+  func syncKeys() {
+    let enabled = (visible || waitingForKeys) && match() != nil
+    shortcuts.update(enabled ? Set(BarMode.allCases.filter { $0.enabled }) : [])
+    side.showsNewTabHint = shortcuts.registered(.newTab)
+    side.needsDisplay = true
   }
   @objc func toggleArt() {
     art.useSaved.toggle()
@@ -262,18 +291,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
       self.tick()
     }
   }
-  func setKey(_ enabled: Bool) {
-    if enabled && hotKey == nil {
-      let id = EventHotKeyID(signature: 0x414C_6F6B, id: 1)
-      RegisterEventHotKey(
-        UInt32(kVK_ANSI_T), UInt32(cmdKey), id, GetApplicationEventTarget(), 0, &hotKey)
-    } else if !enabled, let key = hotKey {
-      UnregisterEventHotKey(key)
-      hotKey = nil
-    }
-  }
   func hide() {
-    setKey(false)
+    pendingMode = nil
+    waitingForKeys = false
+    shortcuts.update([])
     if visible {
       dismiss()
       rail.orderOut(nil)
@@ -294,6 +315,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
       state = "Paused"
       if browser()?.processIdentifier != pid { disconnect() }
       return
+    }
+    // A user can hit ⌘T immediately after returning to the browser. Capture the
+    // intent now and show it only after we have a fresh snapshot of this window.
+    if !visible && !waitingForKeys {
+      waitingForKeys = true
+      syncKeys()
     }
     if !visible || binding?.rect != b.rect {
       binding = b
@@ -326,17 +353,35 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         self.fullRead = Date().addingTimeInterval(7)
         if self.side.snap != s { self.side.snap = s }
-        if wide && self.panel.isVisible {
-          self.bar.snap = s
-          self.bar.refresh(true)
+        if self.panel.isVisible {
+          if self.bar.snap.profile != s.profile
+            || (self.bar.mode == .location && self.bar.snap.activeID != s.activeID)
+          {
+            self.dismiss()
+          } else if wide {
+            if self.bar.mode == .location && !self.bar.didEdit
+              && self.bar.editing?.address
+                != s.current.first(where: { $0.id == s.activeID })?.address
+            {
+              self.bar.prepare(.location, snapshot: s)
+              self.bar.field.selectText(nil)
+            } else {
+              self.bar.snap = s
+              self.bar.refresh(true)
+            }
+          }
         }
-        if self.panel.isVisible && self.bar.snap.profile != s.profile { self.dismiss() }
         if !self.visible {
           self.visible = true
+          self.waitingForKeys = false
           self.state = "Connected"
           self.position()
           self.rail.orderFrontRegardless()
-          self.setKey(self.allowHotKey)
+          self.syncKeys()
+          if let mode = self.pendingMode {
+            self.pendingMode = nil
+            self.shortcut(mode)
+          }
         }
       }
     }
@@ -349,22 +394,27 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   func positionSearch() {
     guard let r = binding?.rect else { return }
-    let w = bar.compact ? max(350, width) : min(766, r.width - 44)
+    let w = min(766, r.width - 44)
     let h = bar.fullHeight
-    let x = bar.compact ? r.minX + 8 : r.midX - w / 2
-    let y = bar.compact ? r.maxY - 45 : r.midY + 169
+    let x = r.midX - w / 2
+    let y = min(r.maxY - 48, r.midY + 169)
     panel.setFrame(
       Box(x: round(x), y: max(r.minY + 8, round(y - h)), width: w, height: h), display: true)
   }
-  @objc func shortcut() { if match() != nil && visible { show(false) } }
-  func show(_ compact: Bool) {
-    guard visible, match() != nil else { return }
-    bar.snap = side.snap
+  @objc func newTab() { show(.newTab) }
+  @objc func location() { show(.location) }
+  func shortcut(_ mode: BarMode) {
+    guard match() != nil, mode.enabled else { return }
+    guard visible else {
+      if waitingForKeys { pendingMode = pendingMode == mode ? nil : mode }
+      return
+    }
+    if panel.isVisible && bar.mode == mode { dismiss() } else { show(mode) }
+  }
+  func show(_ mode: BarMode) {
+    guard visible, match() != nil, !acting else { return }
     bar.palette = side.palette
-    bar.compact = compact
-    bar.field.stringValue =
-      compact ? side.snap.current.first { $0.id == side.snap.activeID }?.address ?? "" : ""
-    bar.refresh()
+    bar.prepare(mode, snapshot: side.snap)
     panel.makeKeyAndOrderFront(nil)
     panel.makeFirstResponder(bar.field)
     bar.field.selectText(nil)
@@ -377,9 +427,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
       panel.orderOut(nil)
       panel.leave = { [weak self] in self?.dismiss() }
     }
-    bar.field.stringValue = ""
-    bar.items = []
-    bar.snap = Snapshot()
+    bar.clear()
     fetchAll = false
   }
   func action(_ op: String, _ index: Int, _ id: String = "", _ url: String = "") {
@@ -402,7 +450,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     switch action {
     case .focus(let site): self.action("focus", site.profile, site.id)
     case .close(let site): self.action("close", site.profile, site.id)
-    case .show(let small): show(small)
+    case .show(let mode): show(mode)
     case .choose(let number): self.action("profile", number)
     case .foldFolder(let path):
       if side.folded.contains(path) { side.folded.remove(path) } else { side.folded.insert(path) }

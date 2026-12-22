@@ -54,7 +54,7 @@ func icon(_ t: Site, _ x: CGFloat, _ y: CGFloat, _ s: CGFloat, _ art: SiteArt) {
   }
 }
 enum Intent {
-  case show(Bool)
+  case show(BarMode)
   case focus(Site)
   case close(Site)
   case choose(Int)
@@ -115,7 +115,7 @@ final class Sidebar: Canvas {
   var offset: CGFloat = 0, limit: CGFloat = 0
   var style: SpaceStyle { styles.spaces[snap.name] ?? SpaceStyle() }
   var palette: Palette { style.palette ?? Palette.fallback(snap.profile) }
-  let inset: CGFloat = 6
+  var showsNewTabHint = true
   override func scrollWheel(with e: NSEvent) {
     offset = max(0, min(limit, offset - e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 24)))
     needsDisplay = true
@@ -141,18 +141,8 @@ final class Sidebar: Canvas {
     }
     let tabs = snap.current
     let active = tabs.first { $0.id == snap.activeID }
-    let address = Box(x: 8, y: inset, width: tile, height: 36)
-    roundBox(address, 12, ink.withAlphaComponent(address.contains(pointer) ? 0.13 : 0.085))
-    let host = active?.host ?? ""
-    label(
-      host.isEmpty ? "Search or enter URL" : host, 20, address.midY, tile - 50, 13,
-      ink.withAlphaComponent(0.85), .medium)
-    hit.append((address, .show(true)))
-    if address.contains(pointer) && !host.isEmpty {
-      symbol("link", w - 27, address.midY, 13, ink)
-      hit.append((Box(x: w - 46, y: inset, width: 36, height: 36), .copy))
-    }
-    var y = address.maxY + 8
+    // Dia already shows the real address and site controls above the page.
+    var y: CGFloat = 8
     let saved = tabs.filter { $0.favorite }
     if !saved.isEmpty {
       let count = min(4, saved.count)
@@ -173,9 +163,18 @@ final class Sidebar: Canvas {
       y += CGFloat((saved.count + count - 1) / count) * 55
     }
     let titleY = y + 21
-    label(snap.name, 17, titleY, w - 58, 13, ink.withAlphaComponent(0.52), .semibold)
-    symbol("ellipsis", w - 28, titleY, 14, dim, .semibold)
-    hit.append((Box(x: w - 52, y: y, width: 44, height: 40), .menu))
+    label(snap.name, 17, titleY, w - 116, 13, ink.withAlphaComponent(0.52), .semibold)
+    func tool(_ image: String, _ x: CGFloat, _ action: Intent) {
+      let rect = Box(x: x - 15, y: titleY - 14, width: 30, height: 28)
+      if rect.contains(pointer) { roundBox(rect, 7, hoverColor) }
+      symbol(
+        image, x, titleY, 13, rect.contains(pointer) ? ink : ink.withAlphaComponent(0.72), .semibold
+      )
+      hit.append((rect, action))
+    }
+    if let active, !active.host.isEmpty { tool("link", w - 88, .copy) }
+    tool("magnifyingglass", w - 56, .show(.location))
+    tool("ellipsis", w - 24, .menu)
     let top = y + 43
     let bottom = h - 49
     let clip = Box(x: 0, y: top, width: w, height: max(0, bottom - top))
@@ -237,8 +236,8 @@ final class Sidebar: Canvas {
     let (plus, hover) = row()
     symbol("plus", 25, plus.midY, 14, hover ? ink : dim, .medium)
     label("New Tab", 43, plus.midY, w - 85, 14, hover ? ink : dim)
-    if hover { label("⌘T", w - 56, plus.midY, 37, 12, dim, .medium, .right) }
-    hit.append((plus.intersection(clip), .show(false)))
+    if hover && showsNewTabHint { label("⌘T", w - 56, plus.midY, 37, 12, dim, .medium, .right) }
+    hit.append((plus.intersection(clip), .show(.newTab)))
     for t in tabs where !t.pinned && !t.favorite { tab(t, 0) }
     limit = max(0, y + offset - bottom)
     NSGraphicsContext.restoreGraphicsState()
@@ -257,7 +256,7 @@ final class Sidebar: Canvas {
     symbol("sidebar.left", 24, center, 15, ink, .medium)
     symbol("plus", w - 25, center, 16, ink, .medium)
     hit.append((Box(x: 6, y: h - 46, width: 42, height: 44), .menu))
-    hit.append((Box(x: w - 45, y: h - 46, width: 38, height: 44), .show(false)))
+    hit.append((Box(x: w - 45, y: h - 46, width: 38, height: 44), .show(.newTab)))
     let pitch = min(24, (w - 92) / CGFloat(max(1, snap.names.count)))
     for i in snap.names.indices {
       let x = w / 2 + (CGFloat(i) - CGFloat(snap.names.count - 1) / 2) * pitch
@@ -283,8 +282,28 @@ final class SearchView: Canvas, NSTextFieldDelegate {
   var selection = 0
   var items = [Site]()
   var query: String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
-  var compact = false
-  var start: CGFloat { compact ? 52 : 70.5 }
+  var mode: BarMode = .newTab
+  var editing: Site?
+  var didEdit = false
+  let start: CGFloat = 70.5
+  func prepare(_ intent: BarMode, snapshot: Snapshot) {
+    mode = intent
+    snap = snapshot
+    didEdit = false
+    editing = intent == .location ? snapshot.current.first { $0.id == snapshot.activeID } : nil
+    // Never prefill private schemes, credentials or local file paths.
+    let address = editing?.address ?? ""
+    field.stringValue =
+      targetURL(address)?.1 == true && !(editing?.host ?? "").isEmpty ? address : ""
+    refresh()
+  }
+  func clear() {
+    field.stringValue = ""
+    editing = nil
+    items = []
+    snap = Snapshot()
+    didEdit = false
+  }
   var fullHeight: CGFloat {
     start + CGFloat(max(1, items.count + (query.isEmpty ? 0 : 1))) * 50 + 8
   }
@@ -304,15 +323,15 @@ final class SearchView: Canvas, NSTextFieldDelegate {
   required init?(coder: NSCoder) { fatalError() }
   override func layout() {
     super.layout()
-    field.frame = Box(x: 50, y: compact ? 16 : 21, width: bounds.width - 70, height: 25)
+    field.frame = Box(x: 50, y: 21, width: bounds.width - 70, height: 25)
   }
   func refresh(_ keep: Bool = false) {
     let selected = keep && items.indices.contains(selection) ? items[selection] : nil
     items = Array(snap.search(query).prefix(query.isEmpty ? 5 : 4))
     selection =
       selected.flatMap { prev in items.firstIndex { $0.id == prev.id && $0.profile == prev.profile }
-      } ?? 0
-    field.font = .systemFont(ofSize: compact ? 14 : 18, weight: .medium)
+      } ?? (mode == .location && !query.isEmpty ? items.count : 0)
+    field.font = .systemFont(ofSize: 18, weight: .medium)
     field.textColor = palette.dark ? .white : .black
     field.placeholderAttributedString = NSAttributedString(
       string: "Search or Enter URL",
@@ -321,7 +340,10 @@ final class SearchView: Canvas, NSTextFieldDelegate {
     needsLayout = true
     needsDisplay = true
   }
-  func controlTextDidChange(_ notification: Notification) { refresh() }
+  func controlTextDidChange(_ notification: Notification) {
+    didEdit = true
+    refresh()
+  }
   func performSelection() {
     if items.indices.contains(selection) {
       act?(.focus(items[selection]))
@@ -374,11 +396,11 @@ final class SearchView: Canvas, NSTextFieldDelegate {
     line.setStroke()
     NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 13, yRadius: 13).stroke()
     if !query.isEmpty && items.indices.contains(selection) {
-      icon(items[selection], 32, compact ? 25 : 32, 18, art)
+      icon(items[selection], 32, 32, 18, art)
     } else {
-      symbol("magnifyingglass", 32, compact ? 25 : 32, 13, fg, .semibold)
+      symbol("magnifyingglass", 32, 32, 13, fg, .semibold)
     }
-    if !compact { roundBox(Box(x: 12, y: 64, width: w - 24, height: 0.5), 0.1, line) }
+    roundBox(Box(x: 12, y: 64, width: w - 24, height: 0.5), 0.1, line)
     let highlight = palette.selected.usingColorSpace(.sRGB) ?? rgb(0xbcb9ac)
     let bright =
       highlight.redComponent * 0.213 + highlight.greenComponent * 0.715 + highlight.blueComponent
@@ -410,9 +432,9 @@ final class SearchView: Canvas, NSTextFieldDelegate {
         let font = NSFont.systemFont(ofSize: 13, weight: .medium)
         let width = min(
           ceil((t.label as NSString).size(withAttributes: [.font: font]).width) + 2,
-          available * (compact ? 1 : 0.74))
+          available * 0.74)
         label(t.label, 52, y, width, 13, text, .medium)
-        if !compact && snap.names.indices.contains(t.profile - 1) {
+        if snap.names.indices.contains(t.profile - 1) {
           label(
             "— " + snap.names[t.profile - 1], 56 + width, y, available - width - 4, 13, detail,
             .medium)
@@ -422,7 +444,9 @@ final class SearchView: Canvas, NSTextFieldDelegate {
         symbol(
           web ? "arrow.up.right" : "magnifyingglass", 32, y, 13, active ? .black : text, .medium)
         label(query, 52, y, w - 203, 13, text, .medium)
-        label(web ? "Open in Dia" : "Search Google", w - 148, y, 124, 13, detail, .medium, .right)
+        label(
+          web ? (editing == nil ? "Open in Dia" : "Open in This Tab") : "Search Google", w - 148, y,
+          124, 13, detail, .medium, .right)
       }
     }
     if count == 0 {
@@ -445,7 +469,10 @@ func targetURL(_ raw: String) -> (String, Bool)? {
   {
     return (dest, true)
   }
-  if scheme { return nil }
+  // A malformed pasted URL or a local scheme should never become a Google query.
+  if scheme || q.range(of: #"^[A-Za-z][A-Za-z0-9+.\-]*:"#, options: .regularExpression) != nil {
+    return nil
+  }
   var g = URLComponents(string: "https://www.google.com/search")!
   g.queryItems = [URLQueryItem(name: "q", value: q)]
   return g.url.map { ($0.absoluteString, false) }
