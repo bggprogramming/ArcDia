@@ -18,9 +18,10 @@ To keep the command bar with Dia’s own tab list, select **Use Dia’s native s
 ## Controls
 
 - **⌘T** or **New Tab** opens a blank command bar. Type a title, site or profile to switch tabs. Select the last row to open a website or Google search in a new tab.
-- **⌘L** or the magnifying glass beside the profile selects the current web address in the same command bar. Copy with **⌘C** or type a new address or search and press Return to navigate the current tab. The link icon copies the current URL.
+- **Hover over your profile name** below favorites to see the current site. Move away to restore the name. The rows stay in place. Long names may be shortened and the display can lag during navigation. Check Dia’s own toolbar for site identity and permissions.
+- Click the profile name or the site, press **⌘L**, or click the magnifying glass to select the full web address in the same command bar. Copy with **⌘C** or type a new address or search and press Return to navigate the current tab. The link icon copies the current URL.
 - Use ↑ and ↓ to pick a result. **⌘Return** submits the address or search directly. Escape or the same shortcut again closes the panel.
-- Dia’s own toolbar remains visible for the address, site details and permissions. ArcLook has no second permanent address field.
+- Dia’s own toolbar stays visible. ArcLook uses the existing profile row so there is only one permanent address field.
 - Click a favorite, pin, folder or tab. Hover an ordinary tab for its close button. The dots along the bottom switch profiles. Use Dia itself to rearrange tabs and edit pins. Reconnect to refresh the order after rearranging.
 - ArcLook covers the native sidebar of the front connected window. It hides when you leave Dia. The Mac menu bar sidebar icon lets you connect a different window, switch to native tabs or return either shortcut to Dia.
 

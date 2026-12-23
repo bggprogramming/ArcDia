@@ -184,6 +184,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
       self?.bar.needsDisplay = true
     }
     side.act = { [weak self] action in self?.handle(action) }
+    side.enteredAddress = { [weak self] in
+      guard let self, self.visible, !self.nativeSidebar else { return }
+      self.nextRead = .distantPast
+      self.tick()
+    }
     side.dragWidth = { [weak self] value in
       guard let self else { return }
       self.width = min(450, max(185, value))
@@ -292,6 +297,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     entry("Quit ArcLook", #selector(quit))
   }
   @objc func toggleSidebar() {
+    side.pointer = NSPoint(x: -100, y: -100)
     nativeSidebar.toggle()
     UserDefaults.standard.set(nativeSidebar, forKey: "useDiaSidebar")
     position()
@@ -405,6 +411,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func hide() {
     pendingMode = nil
     queuedFocus = nil
+    side.pointer = NSPoint(x: -100, y: -100)
     side.pendingID = nil
     waitingForKeys = false
     shortcuts.update([])
@@ -480,9 +487,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if !reading && !acting && (Date() >= nextRead || !visible || fetchAll) {
       let rev = revision
       let issue = operation
+      let hoverID = side.hoverID
       let wide = fetchAll
       let check =
-        !wide && visible && fullRead > Date() && nextRead != Date.distantPast
+        !wide && visible && !side.addressHovered && fullRead > Date()
+        && nextRead != Date.distantPast
       fetchAll = false
       reading = true
       nextRead = Date().addingTimeInterval(0.55)
@@ -503,6 +512,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.state = "Reconnect · " + res.state
             return
           }
+          self.side.invalidateAddress()
           self.recovery.failed(res.state == "ok" ? "other" : res.state)
           if self.recovery.paused {
             self.hide()
@@ -521,6 +531,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
           self.side.snap = local
           for site in local.tabs { _ = self.art.image(site) }
         }
+        // An old request cannot populate a later hover, even in the same tab.
+        self.side.receivedAddress(hoverID)
         if self.panel.isVisible {
           if self.bar.snap.profile != s.profile
             || (self.bar.mode == .location && self.bar.snap.activeID != s.activeID)
@@ -610,6 +622,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard !acting, match() != nil else { return }
     let rev = revision
     operation += 1
+    side.invalidateAddress()
     dismiss()
     acting = true
     commands.request(op, side.snap, index, id, url) { [weak self] res in

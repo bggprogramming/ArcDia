@@ -9,6 +9,16 @@ struct Site: Equatable, Codable {
     else { return "" }
     return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
   }
+  // Only the current web host belongs in the sidebar. Never construct an
+  // address from tab text, or expose a URL's query, path or credentials.
+  var sidebarSite: String? {
+    guard let u = URL(string: address), let scheme = u.scheme?.lowercased(),
+      scheme == "https" || scheme == "http", u.user == nil, u.password == nil,
+      let name = u.host?.lowercased(), !name.isEmpty,
+      name.utf8.allSatisfy({ (33...126).contains($0) })
+    else { return nil }
+    return (scheme == "http" ? "http://" : "") + name + (u.port.map { ":" + String($0) } ?? "")
+  }
   var label: String {
     let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
     if text.isEmpty { return host.isEmpty ? "New Tab" : host }

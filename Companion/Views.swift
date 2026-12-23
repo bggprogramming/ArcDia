@@ -146,6 +146,7 @@ final class Sidebar: Canvas {
     Session(snap: snap, layouts: layouts, folded: folded, offset: offset)
   }
   func restore(_ session: Session) {
+    invalidateAddress()
     snap = session.snap
     layouts = session.layouts
     folded = session.folded
@@ -190,6 +191,37 @@ final class Sidebar: Canvas {
   var style: SpaceStyle { styles.spaces[snap.name] ?? SpaceStyle() }
   var palette: Palette { style.palette ?? Palette.fallback(snap.profile) }
   var showsNewTabHint = true
+  private(set) var addressFrame = NSRect.zero
+  var addressHovered: Bool { addressFrame.contains(pointer) }
+  var enteredAddress: (() -> Void)?
+  private(set) var hoverID = 0
+  private var currentAddress = false
+  override var pointer: NSPoint {
+    didSet {
+      if addressHovered != addressFrame.contains(oldValue) {
+        invalidateAddress()
+        if addressHovered { enteredAddress?() }
+      }
+    }
+  }
+  func invalidateAddress() {
+    hoverID &+= 1
+    if currentAddress {
+      currentAddress = false
+      needsDisplay = true
+    }
+  }
+  func receivedAddress(_ requestID: Int) {
+    guard requestID == hoverID, addressHovered, pendingID == nil else { return }
+    if !currentAddress {
+      currentAddress = true
+      needsDisplay = true
+    }
+  }
+  var addressPreview: String? {
+    guard addressHovered, currentAddress, pendingID == nil else { return nil }
+    return snap.active?.sidebarSite
+  }
   override func scrollWheel(with e: NSEvent) {
     offset = max(0, min(limit, offset - e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? 1 : 24)))
     needsDisplay = true
@@ -238,7 +270,32 @@ final class Sidebar: Canvas {
       y += CGFloat((saved.count + count - 1) / count) * 55
     }
     let titleY = y + 21
-    label(snap.name, 17, titleY, w - 116, 13, ink.withAlphaComponent(0.52), .semibold)
+    // The profile label doubles as an address shortcut. The hit box stays
+    // put even if a click arrives before AppKit has redrawn the hover state.
+    addressFrame = Box(x: 8, y: titleY - 16, width: w - 48, height: 32)
+    hit.append((addressFrame, .show(.location)))
+    if addressHovered {
+      roundBox(addressFrame, 10, ink.withAlphaComponent(0.075))
+      let text = addressPreview ?? "Edit URL"
+      let para = NSMutableParagraphStyle()
+      para.lineBreakMode = .byTruncatingHead
+      let x: CGFloat = 17
+      let textWidth = w - (active?.sidebarSite == nil ? 90 : 122)
+      let sizes: [CGFloat] = [13, 12, 11]
+      let font =
+        sizes.map { NSFont.systemFont(ofSize: $0, weight: .medium) }.first {
+          ceil((text as NSString).size(withAttributes: [.font: $0]).width) <= textWidth
+        } ?? NSFont.systemFont(ofSize: 11, weight: .medium)
+      let attr = NSAttributedString(
+        string: text, attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: para])
+      let height = ceil(attr.size().height)
+      attr.draw(
+        in: Box(
+          x: x, y: round(titleY - height / 2), width: max(0, textWidth),
+          height: height + 1))
+    } else {
+      label(snap.name, 17, titleY, w - 126, 13, ink.withAlphaComponent(0.52), .semibold)
+    }
     func tool(_ image: String, _ x: CGFloat, _ action: Intent) {
       let rect = Box(x: x - 15, y: titleY - 14, width: 30, height: 28)
       if rect.contains(pointer) { roundBox(rect, 7, hoverColor) }
@@ -247,7 +304,7 @@ final class Sidebar: Canvas {
       )
       hit.append((rect, action))
     }
-    if let active, !active.host.isEmpty { tool("link", w - 88, .copy) }
+    if active?.sidebarSite != nil { tool("link", w - 88, .copy) }
     tool("magnifyingglass", w - 56, .show(.location))
     tool("ellipsis", w - 24, .menu)
     let top = y + 43

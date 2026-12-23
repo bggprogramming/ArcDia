@@ -1,6 +1,6 @@
 # ArcLook
 
-An Arc-style sidebar and command bar for [Dia on Mac](https://www.diabrowser.com/download). Switch tabs in a normal window with **⌘T** and edit the current address with **⌘L**. Dia keeps its top toolbar and automatic updates.
+An Arc-style sidebar and command bar for [Dia on Mac](https://www.diabrowser.com/download). Hover over the profile name to see the site. Click to edit the URL. **⌘T** searches tabs and **⌘L** edits the address. Dia keeps its top toolbar and automatic updates.
 
 **Copy this into your coding agent**
 

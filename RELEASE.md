@@ -1,8 +1,16 @@
-# ArcLook 0.6.0
+# ArcLook 0.6.1
 
 Tested on Apple silicon with Dia 1.63.0 on December 22, 2026. The companion is built locally, signed ad hoc with the hardened runtime and run outside Dia. It has no updater or login item.
 
-## Windowed sidebar
+## Sidebar address preview
+
+Hovering the profile row requests a fresh reading of the selected tab. The row shows a web host and optional port, with an HTTP prefix for plain HTTP. It omits credentials, paths, queries and fragments. Moving the pointer away restores the profile name. Clicking opens the address editor. The browser’s own toolbar remains visible.
+
+- Verified the installed build with two regular Dia windows connected. Clicking the profile name opened the current page’s URL. Escape returned to the site preview, and leaving the header restored the profile name in the same position.
+- The Swift tests cover pointer events, click targets, stale replies, a pending tab change, URL handling and layout stability. Checked the rendered sidebar at 185 and 354 points wide.
+- Dia 1.63.0 provided a 1,028-pixel page area in a 1,080-pixel window on the test Mac. In an offline Chromium fixture of that size, translating the page up 52 pixels made its first row unreachable and left the page area unchanged. A separate AppKit test constrained the proposed window top to the visible screen edge. No changes to Dia or page scripts were installed.
+
+## Windowed sidebar in 0.6.0
 
 This version retires the per-page fullscreen bookmark. The sidebar and command bar work in an ordinary window. Dia keeps the address field and site controls at the top.
 

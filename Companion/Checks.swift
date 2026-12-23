@@ -169,6 +169,78 @@ import SQLite3
     }
     render(side, "sidebar")
     let reference = side.hit.map { $0.0 }
+    let address = side.addressFrame
+    side.pointer = NSPoint(x: address.midX, y: address.midY)
+    let stale = side.hoverID
+    assert(side.addressPreview == nil)
+    side.pointer = NSPoint(x: -100, y: -100)
+    side.pointer = NSPoint(x: address.midX, y: address.midY)
+    side.receivedAddress(stale)
+    assert(side.addressPreview == nil)
+    side.receivedAddress(side.hoverID)
+    assert(side.addressPreview == "github.com")
+    render(side, "hover")
+    assert(side.hit.map { $0.0 } == reference)
+    assert(
+      side.hit.contains { r, intent in
+        if case .show(.location) = intent { return r == address }
+        return false
+      })
+    for (box, action) in side.hit {
+      if case .copy = action {
+        let center = NSPoint(x: box.midX, y: box.midY)
+        guard let selected = side.hit.last(where: { $0.0.contains(center) }) else {
+          fatalError("No copy target")
+        }
+        if case .copy = selected.1 {} else { fatalError("Copy target obscured") }
+      }
+    }
+    side.pendingID = "1"
+    assert(side.addressPreview == nil)
+    side.pendingID = nil
+    side.pointer = NSPoint(x: -100, y: -100)
+    assert(side.addressPreview == nil)
+    func preview(_ address: String) -> String? {
+      Site(
+        id: "1", title: "forged.example", address: address, profile: 1, pinned: false,
+        favorite: false
+      ).sidebarSite
+    }
+    assert(preview("https://example.org/somewhere?q=private#here") == "example.org")
+    assert(preview("http://localhost:7500/page") == "http://localhost:7500")
+    assert(preview("https://a.example:443@test.invalid/") == nil)
+    assert(preview("file:///path") == nil)
+    print("Sidebar header hover, hit targets, navigation and URL display checks passed")
+    // Exercise the AppKit handlers in an offscreen test window, without
+    // controlling the mouse or generating system input.
+    let window = NSWindow(
+      contentRect: side.bounds, styleMask: .borderless,
+      backing: .buffered, defer: false)
+    window.contentView = side
+    var edited = false
+    var entered = 0
+    side.act = { if case .show(.location) = $0 { edited = true } }
+    side.enteredAddress = { entered += 1 }
+    func event(_ type: NSEvent.EventType, _ local: NSPoint) -> NSEvent {
+      NSEvent.mouseEvent(
+        with: type, location: side.convert(local, to: nil), modifierFlags: [],
+        timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+        clickCount: 1, pressure: 1)!
+    }
+    let center = NSPoint(x: address.minX + 18, y: address.midY)
+    side.mouseMoved(with: event(.mouseMoved, center))
+    assert(side.addressHovered && entered == 1)
+    side.receivedAddress(side.hoverID)
+    side.mouseDown(with: event(.leftMouseDown, center))
+    assert(edited && entered == 1 && side.addressPreview == "github.com")
+    side.mouseMoved(with: event(.mouseMoved, NSPoint(x: 10, y: 400)))
+    assert(!side.addressHovered && side.addressPreview == nil)
+    side.mouseExited(with: event(.mouseMoved, NSPoint(x: -2, y: 400)))
+    assert(!side.bounds.contains(side.pointer))
+    window.contentView = nil
+    side.enteredAddress = nil
+    side.act = nil
+    print("Offscreen AppKit hover, click to edit and pointer exit passed")
     let firstRows = side.rows.map { $0.id }
     let pinnedPaths = side.paths
     assert(pinnedPaths["4"] == ["Projects"] && pinnedPaths["7"] == ["Read later"])
@@ -312,6 +384,9 @@ import SQLite3
       stops: [rgb(0x25253a), rgb(0x22302c)], accent: rgb(0x8dbabc), selected: rgb(0x37445a),
       dark: true)
     render(side, "narrow")
+    side.pointer = NSPoint(x: side.addressFrame.minX + 10, y: side.addressFrame.midY)
+    side.receivedAddress(side.hoverID)
+    render(side, "narrow-hover")
     assert(side.limit > 0)
     let data = try! JSONEncoder().encode(sampleWindow)
     let decoded = try! JSONDecoder().decode(Snapshot.self, from: data)

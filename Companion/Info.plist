@@ -6,8 +6,8 @@
 <key>CFBundleExecutable</key><string>ArcLook</string>
 <key>CFBundleIdentifier</key><string>com.bggprogramming.ArcLook.Companion</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.6.0</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>0.6.1</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSAppleEventsUsageDescription</key><string>Read the connected window’s tabs and profiles for the sidebar and search, switch tabs, open links in new or current tabs, and close tabs when requested.</string>
